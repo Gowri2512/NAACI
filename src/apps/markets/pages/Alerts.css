@@ -1,0 +1,76 @@
+.alerts-page {
+  min-height: 100vh;
+}
+
+.alerts-content {
+  padding: 24px 32px;
+  max-width: 600px;
+}
+
+.alerts-content h1 {
+  margin: 0 0 20px 0;
+  font-size: 22px;
+}
+
+.alert-form {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+
+.alert-form select,
+.alert-form input {
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px 12px;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.alert-form input {
+  width: 140px;
+}
+
+.alert-form button {
+  background-color: var(--accent-blue);
+  color: #0d1117;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.alert-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.alert-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.remove-alert-btn {
+  background: none;
+  border: 1px solid var(--border-color);
+  color: var(--accent-red);
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.remove-alert-btn:hover {
+  border-color: var(--accent-red);
+}

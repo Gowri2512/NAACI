@@ -1,0 +1,42 @@
+.dashboard-page {
+  min-height: 100vh;
+  padding: 24px 32px;
+}
+
+.dashboard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.dashboard-header h1 {
+  font-size: 22px;
+  margin: 0;
+}
+
+.search-bar {
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px 14px;
+  color: var(--text-primary);
+  font-size: 14px;
+  width: 260px;
+  outline: none;
+}
+
+.search-bar:focus {
+  border-color: var(--accent-blue);
+}
+
+.stock-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.no-results {
+  color: var(--text-secondary);
+  font-size: 14px;
+}

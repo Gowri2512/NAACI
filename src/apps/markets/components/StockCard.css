@@ -1,0 +1,58 @@
+.stock-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 16px 18px;
+  min-width: 180px;
+}
+
+.stock-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stock-symbol {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.stock-change {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.stock-change.positive {
+  color: var(--accent-green);
+  background-color: rgba(63, 185, 80, 0.15);
+}
+
+.stock-change.negative {
+  color: var(--accent-red);
+  background-color: rgba(248, 81, 73, 0.15);
+}
+
+.stock-name {
+  color: var(--text-secondary);
+  font-size: 13px;
+  margin: 8px 0 4px 0;
+}
+
+.stock-price {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0;
+}
+
+a.stock-card {
+  text-decoration: none;
+  color: inherit;
+  display: block;
+  transition: border-color 0.15s ease;
+}
+
+a.stock-card:hover {
+  border-color: var(--accent-blue);
+}
