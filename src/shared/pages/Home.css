@@ -1,0 +1,72 @@
+.home-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  background-color: var(--bg-primary);
+  text-align: center;
+}
+
+.home-hero h1 {
+  font-size: 42px;
+  margin: 0 0 12px 0;
+  letter-spacing: 1px;
+}
+
+.home-tagline {
+  color: var(--text-secondary);
+  font-size: 15px;
+  max-width: 480px;
+  margin: 0 auto 40px auto;
+}
+
+.home-cards {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.home-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 28px;
+  width: 260px;
+  text-decoration: none;
+  color: var(--text-primary);
+  text-align: left;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.home-card:hover {
+  border-color: var(--accent-blue);
+  transform: translateY(-4px);
+}
+
+.home-card h2 {
+  margin: 0 0 10px 0;
+  font-size: 18px;
+}
+
+.home-card p {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 16px 0;
+}
+
+.home-card-cta {
+  color: var(--accent-blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .home-cards {
+    flex-direction: column;
+    align-items: center;
+  }
+}
