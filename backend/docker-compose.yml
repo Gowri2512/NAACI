@@ -1,0 +1,59 @@
+services:
+
+  auth_service:
+    build:
+      context: ./auth_service
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    env_file:
+      - ./auth_service/.env
+    networks:
+      - naaci-network
+    restart: unless-stopped
+
+  user_service:
+    build:
+      context: ./user_service
+      dockerfile: Dockerfile
+    ports:
+      - "8002:8002"
+    env_file:
+      - ./user_service/.env
+    depends_on:
+      - auth_service
+    networks:
+      - naaci-network
+    restart: unless-stopped
+
+  data_service:
+    build:
+      context: ./data_service
+      dockerfile: Dockerfile
+    ports:
+      - "8003:8003"
+    env_file:
+      - ./data_service/.env
+    networks:
+      - naaci-network
+    restart: unless-stopped
+
+  api_gateway:
+    build:
+      context: ./api_gateway
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./api_gateway/.env
+    depends_on:
+      - auth_service
+      - user_service
+      - data_service
+    networks:
+      - naaci-network
+    restart: unless-stopped
+
+networks:
+  naaci-network:
+    driver: bridge
