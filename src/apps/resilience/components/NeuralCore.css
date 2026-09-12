@@ -1,0 +1,39 @@
+.neural-core-container {
+  background-color: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.neural-core-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.node-label {
+  fill: #e6edf3;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.node-status {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+@keyframes pulse-glow {
+  0%, 100% {
+    opacity: 0.9;
+    r: 28;
+  }
+  50% {
+    opacity: 0.5;
+    r: 32;
+  }
+}
+
+.pulse {
+  animation: pulse-glow 1.5s ease-in-out infinite;
+}

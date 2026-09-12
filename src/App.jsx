@@ -6,6 +6,7 @@ import StockDetail from './apps/markets/pages/StockDetail';
 import Watchlist from './apps/markets/pages/Watchlist';
 import Portfolio from './apps/markets/pages/Portfolio';
 import Alerts from './apps/markets/pages/Alerts';
+import ResilienceDashboard from './apps/resilience/pages/ResilienceDashboard';
 
 function App() {
   return (
@@ -19,8 +20,8 @@ function App() {
         <Route path="/watchlist" element={<Watchlist />} />
         <Route path="/portfolio" element={<Portfolio />} />
         <Route path="/alerts" element={<Alerts />} />
-
-
+        <Route path="/resilience" element={<ResilienceDashboard />} />
+      
       </Routes>
     </BrowserRouter>
   );

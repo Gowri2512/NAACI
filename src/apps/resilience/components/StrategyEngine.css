@@ -1,0 +1,45 @@
+.strategy-engine {
+  background-color: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-top: 20px;
+}
+
+.strategy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.strategy-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.strategy-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #e6edf3;
+}
+
+.strategy-score {
+  color: #8b949e;
+  font-family: 'Courier New', monospace;
+}
+
+.strategy-bar-track {
+  height: 8px;
+  background-color: #21262d;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.strategy-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #58a6ff, #79c0ff);
+  border-radius: 4px;
+  transition: width 0.4s ease;
+}

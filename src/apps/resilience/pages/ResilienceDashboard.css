@@ -1,0 +1,41 @@
+.resilience-page {
+  min-height: 100vh;
+  background-color: #0d1117;
+  padding: 24px 32px;
+  color: #e6edf3;
+}
+.resilience-page h1 {
+  font-size: 22px;
+  margin-bottom: 20px;
+}
+.resilience-grid-2col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+@media (max-width: 768px) {
+  .resilience-grid-2col {
+    grid-template-columns: 1fr;
+  }
+}
+.resilience-page {
+  position: relative;
+  overflow: hidden;
+}
+
+.system-aura {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 500px;
+  pointer-events: none;
+  z-index: 0;
+  transition: background 1s ease;
+}
+
+.resilience-page > *:not(.system-aura) {
+  position: relative;
+  z-index: 1;
+}

@@ -1,0 +1,67 @@
+.hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 10px;
+  padding: 12px 20px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hud-brand {
+  font-weight: 700;
+  font-size: 15px;
+  color: #58a6ff;
+}
+
+.hud-pills {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hud-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background-color: #1c2128;
+  border: 1px solid #30363d;
+  border-radius: 20px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: #e6edf3;
+}
+
+.hud-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.hud-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.hud-alert-badge {
+  background-color: rgba(248, 81, 73, 0.15);
+  color: #f85149;
+  border: 1px solid #f85149;
+  border-radius: 20px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hud-clock {
+  font-family: 'Courier New', monospace;
+  font-size: 15px;
+  color: #8b949e;
+  min-width: 80px;
+  text-align: right;
+}
