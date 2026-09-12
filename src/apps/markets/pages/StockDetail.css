@@ -67,3 +67,18 @@
 .watchlist-btn:hover {
   border-color: var(--accent-blue);
 }
+
+@media (max-width: 640px) {
+  .detail-header {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .detail-price-block {
+    text-align: left;
+  }
+
+  .detail-page {
+    padding: 16px;
+  }
+}

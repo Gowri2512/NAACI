@@ -83,3 +83,18 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+@media (max-width: 640px) {
+  .portfolio-summary {
+    flex-direction: column;
+  }
+
+  .holdings-table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .portfolio-content {
+    padding: 16px;
+  }
+}

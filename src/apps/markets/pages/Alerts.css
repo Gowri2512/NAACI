@@ -74,3 +74,19 @@
 .remove-alert-btn:hover {
   border-color: var(--accent-red);
 }
+
+@media (max-width: 640px) {
+  .alert-form {
+    flex-direction: column;
+  }
+
+  .alert-form select,
+  .alert-form input,
+  .alert-form button {
+    width: 100%;
+  }
+
+  .alerts-content {
+    padding: 16px;
+  }
+}
