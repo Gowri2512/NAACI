@@ -1,15 +1,58 @@
-.latency-graph-container {
-  background-color: #161b22;
-  border: 1px solid #30363d;
-  border-radius: 12px;
-  padding: 16px 20px;
-  margin-top: 20px;
+.lg-wrap {
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #00D9FF, #8B2CFF, #B026FF, #00D9FF);
+  clip-path: polygon(
+    0 16px, 16px 0, calc(100% - 40px) 0, 100% 16px,
+    100% calc(100% - 16px), calc(100% - 16px) 100%, 40px 100%, 0 calc(100% - 16px)
+  );
+  box-shadow: 0 0 20px rgba(0, 217, 255, 0.2);
 }
 
-.graph-title {
-  margin: 0 0 10px 0;
-  font-size: 14px;
-  color: #8b949e;
+.lg-frame {
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(
+    0 15px, 15px 0, calc(100% - 38px) 0, 100% 15px,
+    100% calc(100% - 15px), calc(100% - 15px) 100%, 38px 100%, 0 calc(100% - 15px)
+  );
+  padding: 14px 16px;
+}
+
+.lg-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #E8F4FF;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+}
+.lg-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lg-icon {
+  display: flex;
+  align-items: center;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+.lg-tooltip {
+  background: #0a0f24;
+  border: 1px solid;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+.lg-tooltip-time {
+  color: #E8F4FF;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.lg-tooltip-value {
+  font-weight: 600;
 }

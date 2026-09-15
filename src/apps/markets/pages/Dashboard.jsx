@@ -1,15 +1,33 @@
-import { useState } from 'react';
-import { mockStocks } from '../api/mockData';
+import { useState, useEffect } from 'react';
+import { getAllStocksWithDetails } from '../api/stocks';
 import StockCard from '../components/StockCard';
-import './Dashboard.css';
 import Navbar from '../../../shared/components/Navbar';
+import './Dashboard.css';
 
 function Dashboard() {
+  const [stocks, setStocks] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const filteredStocks = mockStocks.filter((stock) =>
-    stock.symbol.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    stock.name.toLowerCase().includes(searchTerm.toLowerCase())
+  useEffect(() => {
+    const fetchStocks = async () => {
+      try {
+        const data = await getAllStocksWithDetails();
+        setStocks(data);
+      } catch (err) {
+        setError('Failed to load stocks. Please try again.');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchStocks();
+  }, []);
+
+  const filteredStocks = stocks.filter((stock) =>
+    (stock.symbol || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (stock.company_name || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
@@ -26,15 +44,20 @@ function Dashboard() {
         />
       </header>
 
-      <section className="stock-grid">
-        {filteredStocks.length > 0 ? (
-          filteredStocks.map((stock) => (
-            <StockCard key={stock.symbol} stock={stock} />
-          ))
-        ) : (
-          <p className="no-results">No stocks found.</p>
-        )}
-      </section>
+      {loading && <p className="dashboard-status">Loading stocks...</p>}
+      {error && <p className="dashboard-status error">{error}</p>}
+
+      {!loading && !error && (
+        <section className="stock-grid">
+          {filteredStocks.length > 0 ? (
+            filteredStocks.map((stock) => (
+              <StockCard key={stock.symbol} stock={stock} />
+            ))
+          ) : (
+            <p className="no-results">No stocks found.</p>
+          )}
+        </section>
+      )}
     </div>
   );
 }

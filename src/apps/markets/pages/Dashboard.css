@@ -55,3 +55,12 @@
     grid-template-columns: 1fr;
   }
 }
+.dashboard-status {
+  color: var(--text-secondary);
+  font-size: 14px;
+  padding: 20px 0;
+}
+
+.dashboard-status.error {
+  color: var(--accent-red);
+}

@@ -1,18 +1,56 @@
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { mockStocks, mockPriceHistory } from '../api/mockData';
+import { getStockDetail, getStockHistory } from '../api/stocks';
 import { getWatchlist, addToWatchlist, removeFromWatchlist } from '../api/watchlist';
 import PriceChart from '../components/PriceChart';
 import './StockDetail.css';
-import Navbar from '../../../shared/components/Navbar';
+
 function StockDetail() {
   const { symbol } = useParams();
-  const stock = mockStocks.find((s) => s.symbol === symbol);
+  const [stock, setStock] = useState(null);
+  const [priceHistory, setPriceHistory] = useState([]);
   const [isWatched, setIsWatched] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     const watchlist = getWatchlist();
     setIsWatched(watchlist.includes(symbol));
+  }, [symbol]);
+
+  useEffect(() => {
+    const fetchData = async () => {
+            try {
+        const detail = await getStockDetail(symbol);
+        setStock(detail);
+
+        try {
+          const history = await getStockHistory(symbol);
+          setPriceHistory(Array.isArray(history) ? history : []);
+        } catch (historyErr) {
+          setPriceHistory([]);
+        }
+      } catch (err) {
+        setError('Failed to load stock data.');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, [symbol]);
+
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      try {
+        const detail = await getStockDetail(symbol);
+        setStock(detail);
+      } catch (err) {
+        // silently ignore polling errors
+      }
+    }, 5000);
+
+    return () => clearInterval(interval);
   }, [symbol]);
 
   const toggleWatchlist = () => {
@@ -25,31 +63,38 @@ function StockDetail() {
     }
   };
 
-  if (!stock) {
+  if (loading) {
     return (
       <div className="detail-page">
-        <p>Stock not found.</p>
+        <p className="dashboard-status">Loading...</p>
+      </div>
+    );
+  }
+
+  if (error || !stock) {
+    return (
+      <div className="detail-page">
+        <p className="dashboard-status error">{error || 'Stock not found.'}</p>
         <Link to="/dashboard">Back to Dashboard</Link>
       </div>
     );
   }
 
-  const isPositive = stock.change >= 0;
+  const isPositive = stock.price_change_percent >= 0;
 
   return (
     <div className="detail-page">
-      <Navbar />
       <Link to="/dashboard" className="back-link">← Back</Link>
 
       <div className="detail-header">
         <div>
           <h1>{stock.symbol}</h1>
-          <p className="detail-name">{stock.name}</p>
+          <p className="detail-name">{stock.company_name}</p>
         </div>
         <div className="detail-price-block">
-          <p className="detail-price">${stock.price.toFixed(2)}</p>
+          <p className="detail-price">${stock.current_price.toFixed(2)}</p>
           <span className={`stock-change ${isPositive ? 'positive' : 'negative'}`}>
-            {isPositive ? '+' : ''}{stock.change}%
+            {isPositive ? '+' : ''}{stock.price_change_percent.toFixed(2)}%
           </span>
         </div>
       </div>
@@ -58,8 +103,12 @@ function StockDetail() {
         {isWatched ? '★ Remove from Watchlist' : '☆ Add to Watchlist'}
       </button>
 
-      <h3>Price History (Last 30 Days)</h3>
-      <PriceChart data={mockPriceHistory} />
+      <h3>Price History</h3>
+      {priceHistory.length > 0 ? (
+        <PriceChart data={priceHistory} />
+      ) : (
+        <p className="dashboard-status">Price history unavailable right now.</p>
+      )}
     </div>
   );
 }

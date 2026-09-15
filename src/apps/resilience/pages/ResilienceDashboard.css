@@ -11,8 +11,10 @@
 .resilience-grid-2col {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px;
+  gap: 40px;
 }
+
+
 
 @media (max-width: 768px) {
   .resilience-grid-2col {
@@ -38,4 +40,15 @@
 .resilience-page > *:not(.system-aura) {
   position: relative;
   z-index: 1;
+}
+.lg-wrap {
+  padding: 2px;
+  margin: 0 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #00D9FF, #8B2CFF, #B026FF, #00D9FF);
+  clip-path: polygon(
+    0 16px, 16px 0, calc(100% - 40px) 0, 100% 16px,
+    100% calc(100% - 16px), calc(100% - 16px) 100%, 40px 100%, 0 calc(100% - 16px)
+  );
+  box-shadow: 0 0 20px rgba(0, 217, 255, 0.2);
 }

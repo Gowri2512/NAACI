@@ -1,56 +1,100 @@
-.thought-stream {
-  background-color: #161b22;
-  border: 1px solid #30363d;
-  border-radius: 12px;
-  padding: 16px 20px;
+.thought-stream-wrap {
+  padding: 2px;
   margin-top: 20px;
+  margin-bottom: 24px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #00D9FF, #8B2CFF, #B026FF, #00D9FF);
+  clip-path: polygon(
+    0 16px, 16px 0, calc(100% - 60px) 0, 100% 16px,
+    100% calc(100% - 16px), calc(100% - 16px) 100%, 60px 100%, 0 calc(100% - 16px)
+  );
+  box-shadow: 0 0 24px rgba(0, 217, 255, 0.2);
 }
 
-.stream-title {
-  margin: 0 0 12px 0;
-  font-size: 14px;
-  color: #8b949e;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.thought-stream {
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(
+    0 15px, 15px 0, calc(100% - 58px) 0, 100% 15px,
+    100% calc(100% - 15px), calc(100% - 15px) 100%, 58px 100%, 0 calc(100% - 15px)
+  );
+  padding: 18px 24px;
+}
+
+.ts-header {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid rgba(0, 217, 255, 0.25);
+}
+
+.ts-header h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 0 12px rgba(0, 217, 255, 0.3);
 }
 
 .stream-list {
-  max-height: 220px;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .stream-item {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 14px;
   font-size: 13px;
   font-family: 'Courier New', monospace;
+  padding: 6px 0;
 }
 
 .stream-time {
-  color: #6e7681;
-  min-width: 60px;
+  color: #5a7ba8;
+  min-width: 62px;
+  flex-shrink: 0;
+  padding-top: 1px;
+}
+
+.stream-dot-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  padding-top: 4px;
 }
 
 .stream-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
+  box-shadow: 0 0 6px currentColor;
   flex-shrink: 0;
+}
+
+.stream-connector {
+  width: 1px;
+  flex: 1;
+  min-height: 14px;
+  background: rgba(0, 217, 255, 0.2);
+  margin-top: 2px;
 }
 
 .stream-message {
   flex: 1;
+  padding-top: 1px;
 }
 
 .stream-list::-webkit-scrollbar {
-  width: 6px;
+  width: 5px;
 }
 
 .stream-list::-webkit-scrollbar-thumb {
-  background-color: #30363d;
+  background-color: rgba(0, 217, 255, 0.3);
   border-radius: 3px;
 }

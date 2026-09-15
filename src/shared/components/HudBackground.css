@@ -1,0 +1,33 @@
+.hud-background {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 60%, rgba(0, 217, 255, 0.18) 0%, transparent 45%),
+    radial-gradient(ellipse at 10% 15%, rgba(139, 44, 255, 0.3) 0%, transparent 50%),
+    radial-gradient(ellipse at 90% 15%, rgba(0, 217, 255, 0.3) 0%, transparent 50%),
+    linear-gradient(180deg, #04060f 0%, #0a0a1f 50%, #04060f 100%);
+}
+
+.hud-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.pulse-ring-1 {
+  animation: ringPulse 3s ease-in-out infinite;
+}
+
+.pulse-ring-2 {
+  animation: ringPulse 3s ease-in-out infinite 0.6s;
+}
+
+@keyframes ringPulse {
+  0%, 100% { opacity: 0.4; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.04); }
+}

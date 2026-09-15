@@ -45,8 +45,14 @@ function ResilienceDashboard() {
             data={mockLatencyHistory}
             title="Latency"
             dataKey="latency"
-            color="#d29922"
+            color="#eab308"
             unit="ms"
+            icon={
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+                <path d="M3 17l5-5 4 4 8-8" />
+                <path d="M14 8h6v6" />
+              </svg>
+            }
           />
         </ScrollReveal>
         <ScrollReveal delay={200}>
@@ -54,8 +60,14 @@ function ResilienceDashboard() {
             data={mockRecoveryHistory}
             title="Recovery Time"
             dataKey="recoveryTime"
-            color="#3fb950"
+            color="#22c55e"
             unit="s"
+            icon={
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 3" />
+              </svg>
+            }
           />
         </ScrollReveal>
       </div>
