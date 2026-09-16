@@ -35,13 +35,19 @@ function Dashboard() {
       <Navbar />
       <header className="dashboard-header">
         <h1>NAACI Markets</h1>
-        <input
-          type="text"
-          className="search-bar"
-          placeholder="Search stocks..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
+        <div className="search-bar-wrap">
+          <svg className="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            type="text"
+            className="search-bar"
+            placeholder="Search stocks..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
       </header>
 
       {loading && <p className="dashboard-status">Loading stocks...</p>}

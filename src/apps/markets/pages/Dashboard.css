@@ -7,27 +7,55 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
+  margin-bottom: 28px;
+  padding-top: 20px;
 }
 
 .dashboard-header h1 {
   font-size: 22px;
   margin: 0;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.search-bar-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search-icon {
+  position: absolute;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: #00D9FF;
+  filter: drop-shadow(0 0 4px rgba(0, 217, 255, 0.6));
+  pointer-events: none;
+  z-index: 1;
 }
 
 .search-bar {
-  background-color: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  padding: 10px 14px;
-  color: var(--text-primary);
+  background: rgba(10, 15, 36, 0.7);
+  border: 1px solid rgba(0, 217, 255, 0.3);
+  border-radius: 20px;
+  padding: 10px 16px 10px 38px;
+  color: #E8F4FF;
   font-size: 14px;
   width: 260px;
   outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.search-bar::placeholder {
+  color: #8b7fd9;
 }
 
 .search-bar:focus {
-  border-color: var(--accent-blue);
+  border-color: #00D9FF;
+  box-shadow: 0 0 12px rgba(0, 217, 255, 0.3);
 }
 
 .stock-grid {

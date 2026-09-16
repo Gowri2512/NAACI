@@ -3,30 +3,41 @@
 }
 
 .portfolio-content {
-  padding: 24px 32px;
+  padding: 20px 32px 32px;
 }
 
 .portfolio-content h1 {
   margin: 0 0 20px 0;
   font-size: 22px;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .portfolio-summary {
   display: flex;
-  gap: 16px;
+  gap: 20px;
   margin-bottom: 24px;
 }
 
-.summary-card {
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  padding: 16px 20px;
+.summary-card-wrap {
   flex: 1;
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #00D9FF, #8B2CFF, #B026FF);
+  clip-path: polygon(0 12px, 12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+  box-shadow: 0 0 16px rgba(0, 217, 255, 0.2);
+}
+
+.summary-card {
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(0 11px, 11px 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%);
+  padding: 16px 20px;
 }
 
 .summary-label {
-  color: var(--text-secondary);
+  color: #5a7ba8;
   font-size: 13px;
   margin: 0 0 6px 0;
 }
@@ -35,43 +46,67 @@
   font-size: 22px;
   font-weight: 700;
   margin: 0;
+  color: #E8F4FF;
 }
 
-.summary-value.positive,
-.holdings-table .positive {
-  color: var(--accent-green);
+.summary-value.positive {
+  color: #22c55e;
+  text-shadow: 0 0 8px rgba(34, 197, 94, 0.3);
 }
 
-.summary-value.negative,
-.holdings-table .negative {
-  color: var(--accent-red);
+.summary-value.negative {
+  color: #ff4d6d;
+  text-shadow: 0 0 8px rgba(255, 77, 109, 0.3);
+}
+
+.holdings-table-wrap {
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #00D9FF, #8B2CFF, #B026FF, #00D9FF);
+  clip-path: polygon(0 16px, 16px 0, calc(100% - 40px) 0, 100% 16px, 100% calc(100% - 16px), calc(100% - 16px) 100%, 40px 100%, 0 calc(100% - 16px));
+  box-shadow: 0 0 20px rgba(0, 217, 255, 0.2);
 }
 
 .holdings-table {
   width: 100%;
   border-collapse: collapse;
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  overflow: hidden;
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(0 15px, 15px 0, calc(100% - 38px) 0, 100% 15px, 100% calc(100% - 15px), calc(100% - 15px) 100%, 38px 100%, 0 calc(100% - 15px));
 }
 
 .holdings-table th {
   text-align: left;
-  padding: 12px 16px;
+  padding: 14px 20px;
   font-size: 12px;
-  color: var(--text-secondary);
-  border-bottom: 1px solid var(--border-color);
+  color: #5a7ba8;
+  border-bottom: 1px solid rgba(0, 217, 255, 0.2);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
 }
 
 .holdings-table td {
-  padding: 14px 16px;
+  padding: 16px 20px;
   font-size: 14px;
-  border-bottom: 1px solid var(--border-color);
+  color: #E8F4FF;
+  border-bottom: 1px solid rgba(0, 217, 255, 0.08);
 }
 
 .holdings-table tr:last-child td {
   border-bottom: none;
+}
+
+.holdings-table tr:hover td {
+  background: rgba(0, 217, 255, 0.04);
+}
+
+.holdings-table .positive {
+  color: #22c55e;
+  text-shadow: 0 0 6px rgba(34, 197, 94, 0.3);
+}
+
+.holdings-table .negative {
+  color: #ff4d6d;
+  text-shadow: 0 0 6px rgba(255, 77, 109, 0.3);
 }
 
 .holding-symbol {
@@ -80,21 +115,6 @@
 }
 
 .holding-name {
-  color: var(--text-secondary);
+  color: #5a7ba8;
   font-size: 12px;
-}
-@media (max-width: 640px) {
-  .portfolio-summary {
-    flex-direction: column;
-  }
-
-  .holdings-table {
-    display: block;
-    overflow-x: auto;
-    white-space: nowrap;
-  }
-
-  .portfolio-content {
-    padding: 16px;
-  }
 }

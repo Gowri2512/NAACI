@@ -65,8 +65,9 @@ function Alerts() {
             {alerts.map((alert) => (
               <li key={alert.id} className="alert-item">
                 <span>
-                  <strong>{alert.symbol}</strong> {alert.condition} $
-                  {alert.targetPrice.toFixed(2)}
+                  <span className="alert-symbol-badge">{alert.symbol}</span>
+                  <span className="alert-condition">{alert.condition}</span>{' '}
+                  <span className="alert-target">${alert.targetPrice.toFixed(2)}</span>
                 </span>
                 <button
                   className="remove-alert-btn"

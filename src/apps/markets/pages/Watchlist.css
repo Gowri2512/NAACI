@@ -1,20 +1,26 @@
 .watchlist-page {
   min-height: 100vh;
-  padding: 24px 32px;
 }
 
 .watchlist-page h1 {
-  margin: 0 0 20px 0;
+  margin: 20px 0 20px 0;
+  padding: 0 32px;
   font-size: 22px;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .stock-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 16px;
+  padding: 0 32px 32px;
 }
 
 .no-results {
-  color: var(--text-secondary);
+  color: #5a7ba8;
   font-size: 14px;
+  padding: 0 32px;
 }
