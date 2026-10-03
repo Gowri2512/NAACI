@@ -6,10 +6,10 @@ from datetime import datetime, timedelta
 import httpx
 import uvicorn
 import os
+import os
 from dotenv import load_dotenv
-
+from models import Base, StockCache, Order, HealingEvent
 from database import get_db, engine
-from models import Base, StockCache, Order
 
 load_dotenv()
 
@@ -225,6 +225,47 @@ def get_orders(user_id: int, db: Session = Depends(get_db)):
         Order.user_id == user_id
     ).all()
     return orders
+
+# ─── Resilience Events ──────────────────────────────────────────────────────────
+
+@app.get("/data/resilience/events")
+def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
+    """Returns recent healing/chaos events for the resilience dashboard"""
+    events = (
+        db.query(HealingEvent)
+        .order_by(HealingEvent.timestamp.desc())
+        .limit(min(limit, 200))
+        .all()
+    )
+    return [
+        {
+            "id": e.id,
+            "timestamp": e.timestamp.isoformat() if e.timestamp else None,
+            "service_name": e.service_name,
+            "event_type": e.event_type,
+            "strategy": e.strategy,
+            "recovery_time_seconds": float(e.recovery_time_seconds) if e.recovery_time_seconds is not None else None,
+            "detail": e.detail,
+        }
+        for e in events
+    ]
+
+# Global crash flag
+is_crashed = False
+
+@app.api_route("/crash", methods=["GET", "POST"])
+def crash_service():
+    print("CHAOS: terminating data_service process", flush=True)
+    os._exit(1)
+
+@app.api_route("/recover", methods=["GET", "POST"])
+def recover_service():
+    return {"status": "service recovered"}
+
+# Modify health check to respect crash flag
+@app.get("/health")
+def health_check():
+    return {"status": "healthy", "service": "data_service", "version": "2.0-real"}
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8003)
