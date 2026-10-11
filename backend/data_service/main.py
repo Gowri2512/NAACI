@@ -8,8 +8,9 @@ import uvicorn
 import os
 import os
 from dotenv import load_dotenv
-from models import Base, StockCache, Order, HealingEvent
 from database import get_db, engine
+from sqlalchemy import func
+from models import Base, StockCache, Order, HealingEvent, BanditLog
 
 load_dotenv()
 
@@ -249,6 +250,78 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
         }
         for e in events
     ]
+
+@app.get("/data/resilience/bandit")
+def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
+    """Bandit reasoning for the dashboard: current confidence per strategy,
+    confidence history for charts, and any drift events."""
+    history_limit = min(history_limit, 600)
+
+    summary = []
+    for name in ["RESTART", "STOP_START", "RECREATE"]:
+        latest = (
+            db.query(BanditLog)
+            .filter(BanditLog.action == "ucb", BanditLog.strategy == name)
+            .order_by(BanditLog.timestamp.desc())
+            .first()
+        )
+        decisions = (
+            db.query(func.count(BanditLog.id))
+            .filter(BanditLog.action == "select", BanditLog.strategy == name)
+            .scalar()
+        )
+        # Random-floor picks are logged without a confidence bonus
+        explored = (
+            db.query(func.count(BanditLog.id))
+            .filter(BanditLog.action == "select", BanditLog.strategy == name,
+                    BanditLog.confidence_bonus.is_(None))
+            .scalar()
+        )
+        bonus = None
+        if latest and latest.confidence_bonus is not None and latest.confidence_bonus < 999:
+            bonus = float(latest.confidence_bonus)
+        summary.append({
+            "strategy": name,
+            "score": float(latest.score) if latest else None,
+            "uses": latest.uses if latest else 0,
+            "confidence_bonus": bonus,
+            "times_picked": decisions,
+            "times_explored": explored,
+        })
+
+    rows = (
+        db.query(BanditLog)
+        .filter(BanditLog.action == "ucb", BanditLog.confidence_bonus < 999)
+        .order_by(BanditLog.timestamp.desc())
+        .limit(history_limit)
+        .all()
+    )
+    history = [
+        {
+            "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+            "strategy": r.strategy,
+            "confidence_bonus": float(r.confidence_bonus),
+        }
+        for r in reversed(rows)
+    ]
+
+    drift_rows = (
+        db.query(BanditLog)
+        .filter(BanditLog.drifted == True)
+        .order_by(BanditLog.timestamp.desc())
+        .limit(20)
+        .all()
+    )
+    drift_events = [
+        {
+            "timestamp": d.timestamp.isoformat() if d.timestamp else None,
+            "strategy": d.strategy,
+            "service_name": d.service_name,
+        }
+        for d in drift_rows
+    ]
+
+    return {"strategies": summary, "history": history, "drift_events": drift_events}
 
 # Global crash flag
 is_crashed = False
