@@ -254,6 +254,19 @@ async def get_resilience_events(limit: int = 50):
         except httpx.ConnectError:
             raise HTTPException(status_code=503, detail="Data service unavailable")
 
+@app.get("/resilience/bandit")
+async def get_bandit_status(history_limit: int = 300):
+    """Forwards bandit confidence/drift data to data service (public, for the dashboard)"""
+    async with httpx.AsyncClient(timeout=10) as client:
+        try:
+            response = await client.get(
+                f"{DATA_URL}/data/resilience/bandit",
+                params={"history_limit": history_limit},
+            )
+            return response.json()
+        except httpx.ConnectError:
+            raise HTTPException(status_code=503, detail="Data service unavailable")
+
 # Global crash flag
 is_crashed = False
 
