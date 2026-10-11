@@ -1,11 +1,12 @@
-import { useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { mockLatencyHistory } from '../api/mockData';
 import {
-  mockServiceStatus,
-  mockEvents,
-  mockLatencyHistory,
-  mockStrategyScores,
-  mockRecoveryHistory,
-} from '../api/mockData';
+  fetchResilienceEvents,
+  buildServices,
+  buildEventLog,
+  buildRecoveryHistory,
+  buildStrategyScores,
+} from '../api/resilience';
 import HUD from '../components/HUD';
 import NeuralCore from '../components/NeuralCore';
 import ThoughtStream from '../components/ThoughtStream';
@@ -14,13 +15,76 @@ import StrategyEngine from '../components/StrategyEngine';
 import ScrollReveal from '../../../shared/components/ScrollReveal';
 import './ResilienceDashboard.css';
 
+const REFRESH_MS = 5000; // ask the backend for new events every 5 seconds
+
+// Small helper for status messages
+function PanelMessage({ children }) {
+  return (
+    <p style={{ color: '#5a7ba8', fontSize: '14px', padding: '0 32px' }}>{children}</p>
+  );
+}
+
 function ResilienceDashboard() {
-  const healthRatio = useMemo(() => {
-    const healthyCount = mockServiceStatus.filter((s) => s.status === 'healthy').length;
-    return healthyCount / mockServiceStatus.length;
+  const [rawEvents, setRawEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
+
+  // Fetch once, then every 5 seconds
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const data = await fetchResilienceEvents();
+        if (cancelled) return;
+        setRawEvents(data);
+        setOffline(false);
+      } catch (err) {
+        if (!cancelled) setOffline(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    load();
+    const interval = setInterval(load, REFRESH_MS);
+
+    // Cleanup: stop the timer when the user leaves the page
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, []);
 
+  // Turn the raw API events into the shapes the components expect
+  const services = useMemo(() => buildServices(rawEvents), [rawEvents]);
+  const eventLog = useMemo(() => buildEventLog(rawEvents), [rawEvents]);
+  const recoveryHistory = useMemo(() => buildRecoveryHistory(rawEvents), [rawEvents]);
+  const strategyScores = useMemo(() => buildStrategyScores(rawEvents), [rawEvents]);
+
+  const healthRatio = useMemo(() => {
+    const healthyCount = services.filter((s) => s.status === 'healthy').length;
+    return healthyCount / services.length;
+  }, [services]);
+
   const auraColor = healthRatio >= 0.75 ? '#3fb950' : healthRatio >= 0.4 ? '#d29922' : '#f85149';
+
+  // (Early returns must come AFTER all the hooks above)
+  if (loading) {
+    return (
+      <div className="resilience-page">
+        <PanelMessage>Connecting to the resilience feed...</PanelMessage>
+      </div>
+    );
+  }
+
+  if (offline && rawEvents.length === 0) {
+    return (
+      <div className="resilience-page">
+        <PanelMessage>Could not reach the resilience feed. Retrying every 5 seconds...</PanelMessage>
+      </div>
+    );
+  }
 
   return (
     <div className="resilience-page">
@@ -29,21 +93,26 @@ function ResilienceDashboard() {
         style={{ background: `radial-gradient(circle at 50% 0%, ${auraColor}22, transparent 60%)` }}
       />
 
-      <HUD services={mockServiceStatus} />
+      {offline && (
+        <PanelMessage>Live feed unreachable. Showing the last data received.</PanelMessage>
+      )}
+
+      <HUD services={services} />
 
       <ScrollReveal>
-        <NeuralCore services={mockServiceStatus} />
+        <NeuralCore services={services} />
       </ScrollReveal>
 
       <ScrollReveal delay={100}>
-        <ThoughtStream events={mockEvents} />
+        <ThoughtStream events={eventLog} />
       </ScrollReveal>
 
       <div className="resilience-grid-2col">
         <ScrollReveal delay={150}>
+          {/* Still simulated: the API has no latency data yet */}
           <LatencyGraph
             data={mockLatencyHistory}
-            title="Latency"
+            title="Latency (simulated)"
             dataKey="latency"
             color="#eab308"
             unit="ms"
@@ -56,24 +125,32 @@ function ResilienceDashboard() {
           />
         </ScrollReveal>
         <ScrollReveal delay={200}>
-          <LatencyGraph
-            data={mockRecoveryHistory}
-            title="Recovery Time"
-            dataKey="recoveryTime"
-            color="#22c55e"
-            unit="s"
-            icon={
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 3" />
-              </svg>
-            }
-          />
+          {recoveryHistory.length > 0 ? (
+            <LatencyGraph
+              data={recoveryHistory}
+              title="Recovery Time"
+              dataKey="recoveryTime"
+              color="#22c55e"
+              unit="s"
+              icon={
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 3" />
+                </svg>
+              }
+            />
+          ) : (
+            <PanelMessage>No completed heals yet.</PanelMessage>
+          )}
         </ScrollReveal>
       </div>
 
       <ScrollReveal delay={250}>
-        <StrategyEngine scores={mockStrategyScores} />
+        {strategyScores.length > 0 ? (
+          <StrategyEngine scores={strategyScores} />
+        ) : (
+          <PanelMessage>No healing data yet.</PanelMessage>
+        )}
       </ScrollReveal>
     </div>
   );

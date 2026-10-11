@@ -1,20 +1,35 @@
 import { useState, useEffect } from 'react';
-import { getAllStocksWithDetails } from '../api/stocks';
+import { getAllStocksWithDetails, getStockDetail } from '../api/stocks';
+import { matchesSearch } from '../api/companyLogos';
 import StockCard from '../components/StockCard';
 import Navbar from '../../../shared/components/Navbar';
 import './Dashboard.css';
 
+const REFRESH_MS = 30000; // refresh every 30 seconds
+const MAX_POINTS = 30; // each mini-graph keeps its newest 30 points
+
 function Dashboard() {
   const [stocks, setStocks] = useState([]);
+  const [priceHistory, setPriceHistory] = useState({}); // { AAPL: [{price}, ...], ... }
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  // Runs once when the page opens
   useEffect(() => {
     const fetchStocks = async () => {
       try {
         const data = await getAllStocksWithDetails();
         setStocks(data);
+
+        // Start each mini-graph with the first price we saw
+        const start = {};
+        data.forEach((stock) => {
+          if (!stock.unavailable) {
+            start[stock.symbol] = [{ price: stock.current_price }];
+          }
+        });
+        setPriceHistory(start);
       } catch (err) {
         setError('Failed to load stocks. Please try again.');
       } finally {
@@ -25,9 +40,52 @@ function Dashboard() {
     fetchStocks();
   }, []);
 
+  // Every 30 seconds: refresh prices and add a point to each mini-graph
+  useEffect(() => {
+    const interval = setInterval(async () => {
+      try {
+        const fresh = await getAllStocksWithDetails();
+
+        // If a symbol failed this time but we had a good price before,
+        // keep the old price and mark it DELAYED instead of losing it.
+        setStocks((prev) =>
+          fresh.map((stock) => {
+            if (!stock.unavailable) return stock;
+            const old = prev.find((p) => p.symbol === stock.symbol && !p.unavailable);
+            return old ? { ...old, stale: true } : stock;
+          })
+        );
+
+        setPriceHistory((prev) => {
+          const next = { ...prev };
+          fresh.forEach((stock) => {
+            if (stock.unavailable) return;
+            const list = next[stock.symbol] || [];
+            next[stock.symbol] = [...list, { price: stock.current_price }].slice(-MAX_POINTS);
+          });
+          return next;
+        });
+      } catch (err) {
+        // silently ignore refresh errors, keep showing what we have
+      }
+    }, REFRESH_MS);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  // Called when you press Retry on a placeholder card
+  const retrySymbol = async (symbol) => {
+    try {
+      const detail = await getStockDetail(symbol);
+      setStocks((prev) => prev.map((s) => (s.symbol === symbol ? detail : s)));
+      setPriceHistory((prev) => ({ ...prev, [symbol]: [{ price: detail.current_price }] }));
+    } catch (err) {
+      // still failing: the card stays as a placeholder
+    }
+  };
+
   const filteredStocks = stocks.filter((stock) =>
-    (stock.symbol || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (stock.company_name || '').toLowerCase().includes(searchTerm.toLowerCase())
+    matchesSearch(stock, searchTerm)
   );
 
   return (
@@ -43,7 +101,7 @@ function Dashboard() {
           <input
             type="text"
             className="search-bar"
-            placeholder="Search stocks..."
+            placeholder="Search by name or symbol..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -57,7 +115,12 @@ function Dashboard() {
         <section className="stock-grid">
           {filteredStocks.length > 0 ? (
             filteredStocks.map((stock) => (
-              <StockCard key={stock.symbol} stock={stock} />
+              <StockCard
+                key={stock.symbol}
+                stock={stock}
+                history={priceHistory[stock.symbol] || []}
+                onRetry={retrySymbol}
+              />
             ))
           ) : (
             <p className="no-results">No stocks found.</p>

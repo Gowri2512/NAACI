@@ -15,12 +15,18 @@ export const getStockHistory = async (symbol) => {
   return response.data;
 };
 
+// Loads every stock. If one symbol fails, it is NOT dropped any more:
+// it comes back as { symbol, unavailable: true } so the dashboard can
+// show a placeholder card for it.
 export const getAllStocksWithDetails = async () => {
   const symbols = await getStockSymbols();
   const results = await Promise.allSettled(
     symbols.map((symbol) => getStockDetail(symbol))
   );
-  return results
-    .filter((r) => r.status === 'fulfilled' && r.value && r.value.symbol)
-    .map((r) => r.value);
+  return results.map((result, index) => {
+    if (result.status === 'fulfilled' && result.value && result.value.symbol) {
+      return result.value;
+    }
+    return { symbol: symbols[index], unavailable: true };
+  });
 };

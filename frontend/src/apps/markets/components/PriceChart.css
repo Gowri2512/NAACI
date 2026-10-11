@@ -1,7 +1,133 @@
-.price-chart-container {
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  padding: 20px;
+/* Outer glowing gradient frame (same style as the stock cards) */
+.price-chart-wrap {
   margin-top: 16px;
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #00D9FF, #8B2CFF, #B026FF, #00D9FF);
+  clip-path: polygon(0 18px, 18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%);
+  box-shadow: 0 0 30px rgba(0, 217, 255, 0.25);
+}
+
+/* Inner dark panel */
+.price-chart-container {
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(0 17px, 17px 0, 100% 0, 100% calc(100% - 17px), calc(100% - 17px) 100%, 0 100%);
+  padding: 20px;
+}
+
+.chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.chart-title {
+  margin: 0;
+  font-size: 18px;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.chart-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.chart-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(10, 15, 36, 0.7);
+  border: 1px solid rgba(0, 217, 255, 0.3);
+  color: #5a7ba8;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.chart-tab:hover {
+  color: #E8F4FF;
+  border-color: #00D9FF;
+}
+
+.chart-tab.active {
+  color: #ffffff;
+  background: linear-gradient(90deg, rgba(0, 217, 255, 0.25), rgba(176, 38, 255, 0.25));
+  border-color: #00D9FF;
+  box-shadow: 0 0 12px rgba(0, 217, 255, 0.3);
+}
+
+/* Pulsing green dot next to LIVE */
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+  animation: livePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Neon glow around the price line */
+.neon-line .recharts-line-curve {
+  filter: drop-shadow(0 0 4px rgba(0, 217, 255, 0.9))
+          drop-shadow(0 0 10px rgba(139, 44, 255, 0.6));
+}
+
+/* Glow ring around the newest point on the chart */
+.pulse-dot {
+  animation: dotPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes dotPulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.05; }
+}
+
+.chart-tooltip {
+  background: rgba(10, 15, 36, 0.95);
+  border: 1px solid #00D9FF;
+  border-radius: 8px;
+  padding: 8px 12px;
+  box-shadow: 0 0 14px rgba(0, 217, 255, 0.3);
+}
+
+.chart-tooltip-label {
+  color: #5a7ba8;
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+
+.chart-tooltip-price {
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.chart-empty {
+  color: #5a7ba8;
+  font-size: 14px;
+  text-align: center;
+  padding: 80px 0;
+  margin: 0;
+}
+
+.chart-note {
+  color: #5a7ba8;
+  font-size: 11px;
+  margin: 10px 0 0 0;
+  text-align: right;
 }

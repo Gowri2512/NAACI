@@ -5,10 +5,19 @@ import { getWatchlist, addToWatchlist, removeFromWatchlist } from '../api/watchl
 import PriceChart from '../components/PriceChart';
 import './StockDetail.css';
 
+const MAX_LIVE_POINTS = 120; // 120 points x 5 seconds = the last 10 minutes
+
+// Turns a price into one chart point, labelled with the current time
+const makeLivePoint = (price) => ({
+  label: new Date().toLocaleTimeString([], { hour12: false }),
+  price: Number(price),
+});
+
 function StockDetail() {
   const { symbol } = useParams();
   const [stock, setStock] = useState(null);
-  const [priceHistory, setPriceHistory] = useState([]);
+  const [historyData, setHistoryData] = useState([]);
+  const [liveData, setLiveData] = useState([]);
   const [isWatched, setIsWatched] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -18,17 +27,26 @@ function StockDetail() {
     setIsWatched(watchlist.includes(symbol));
   }, [symbol]);
 
+  // Runs once when the page opens (or when the symbol changes)
   useEffect(() => {
+    setLiveData([]);
+    setHistoryData([]);
+
     const fetchData = async () => {
-            try {
+      try {
         const detail = await getStockDetail(symbol);
         setStock(detail);
+        // First point of the live chart, so it isn't empty
+        setLiveData([makeLivePoint(detail.current_price)]);
 
         try {
           const history = await getStockHistory(symbol);
-          setPriceHistory(Array.isArray(history) ? history : []);
+          const list = Array.isArray(history) ? history : [];
+          setHistoryData(
+            list.map((item) => ({ label: item.date, price: Number(item.price) }))
+          );
         } catch (historyErr) {
-          setPriceHistory([]);
+          setHistoryData([]);
         }
       } catch (err) {
         setError('Failed to load stock data.');
@@ -40,11 +58,15 @@ function StockDetail() {
     fetchData();
   }, [symbol]);
 
+  // Every 5 seconds: get the latest price and add a point to the live chart
   useEffect(() => {
     const interval = setInterval(async () => {
       try {
         const detail = await getStockDetail(symbol);
         setStock(detail);
+        setLiveData((prev) =>
+          [...prev, makeLivePoint(detail.current_price)].slice(-MAX_LIVE_POINTS)
+        );
       } catch (err) {
         // silently ignore polling errors
       }
@@ -103,12 +125,7 @@ function StockDetail() {
         {isWatched ? '★ Remove from Watchlist' : '☆ Add to Watchlist'}
       </button>
 
-      <h3>Price History</h3>
-      {priceHistory.length > 0 ? (
-        <PriceChart data={priceHistory} />
-      ) : (
-        <p className="dashboard-status">Price history unavailable right now.</p>
-      )}
+      <PriceChart liveData={liveData} historyData={historyData} />
     </div>
   );
 }

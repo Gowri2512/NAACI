@@ -2,14 +2,32 @@
   min-height: 100vh;
 }
 
-.watchlist-page h1 {
+.watchlist-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   margin: 20px 0 20px 0;
   padding: 0 32px;
+}
+
+.watchlist-header h1 {
+  margin: 0;
   font-size: 22px;
   background: linear-gradient(90deg, #00D9FF, #B026FF);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+.watchlist-count {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #00D9FF;
+  background: rgba(0, 217, 255, 0.1);
+  border: 1px solid rgba(0, 217, 255, 0.4);
+  padding: 3px 10px;
+  border-radius: 12px;
 }
 
 .stock-grid {
@@ -19,8 +37,75 @@
   padding: 0 32px 32px;
 }
 
-.no-results {
+.watchlist-status {
   color: #5a7ba8;
   font-size: 14px;
   padding: 0 32px;
+}
+
+/* ---------- Empty state: no box, centered on the page ---------- */
+.empty-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  padding: 0 32px;
+}
+
+.empty-panel {
+  text-align: center;
+  max-width: 420px;
+}
+
+.empty-icon {
+  width: 42px;
+  height: 42px;
+  color: #00D9FF;
+  filter: drop-shadow(0 0 8px rgba(0, 217, 255, 0.6));
+}
+
+.empty-title {
+  margin: 14px 0 6px 0;
+  font-size: 18px;
+  font-weight: 700;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.empty-text {
+  margin: 0 0 22px 0;
+  font-size: 14px;
+  color: #5a7ba8;
+}
+
+.empty-btn {
+  display: inline-block;
+  text-decoration: none;
+  background: linear-gradient(90deg, #00D9FF 0%, #B026FF 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 22px;
+  border-radius: 8px;
+  box-shadow: 0 0 20px rgba(0, 217, 255, 0.4);
+  transition: opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+.empty-btn:hover {
+  opacity: 0.92;
+  box-shadow: 0 0 28px rgba(0, 217, 255, 0.55);
+}
+
+@media (max-width: 640px) {
+  .watchlist-header,
+  .stock-grid {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .empty-frame {
+    padding: 0 16px;
+  }
 }
