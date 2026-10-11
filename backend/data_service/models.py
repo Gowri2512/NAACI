@@ -1,6 +1,30 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime
+from sqlalchemy import Column, Integer, String, Float, Numeric, DateTime, Boolean
 from sqlalchemy.sql import func
 from database import Base
+
+class HealingEvent(Base):
+    __tablename__ = "healing_events"
+    id = Column(Integer, primary_key=True, index=True)
+    timestamp = Column(DateTime(timezone=True), server_default=func.now())
+    service_name = Column(String, nullable=False)
+    event_type = Column(String, nullable=False)
+    strategy = Column(String, nullable=True)
+    recovery_time_seconds = Column(Numeric, nullable=True)
+    detail = Column(String, nullable=True)
+
+class BanditLog(Base):
+    __tablename__ = "bandit_log"
+
+    id = Column(Integer, primary_key=True, index=True)
+    timestamp = Column(DateTime(timezone=True), server_default=func.now())
+    action = Column(String, nullable=False)
+    strategy = Column(String, nullable=False)
+    score = Column(Numeric, nullable=False)
+    confidence_bonus = Column(Numeric, nullable=True)
+    uses = Column(Integer, nullable=False)
+    drifted = Column(Boolean, default=False)
+    recovery_time_seconds = Column(Numeric, nullable=True)
+    service_name = Column(String, nullable=True)
 
 class StockCache(Base):
     """

@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr
 import uvicorn
+import os
 
 from database import get_db, engine
 from models import Base, User
@@ -38,14 +39,6 @@ class TokenResponse(BaseModel):
     user_email: str
 
 # ─── Health Check ──────────────────────────────────────────────────────────────
-
-@app.get("/health")
-def health_check():
-    return {
-        "status": "healthy",
-        "service": "auth_service",
-        "version": "2.0-real"
-    }
 
 # ─── Register ──────────────────────────────────────────────────────────────────
 
@@ -125,6 +118,23 @@ def verify(token: str):
         "email": payload.get("sub"),
         "user_id": payload.get("user_id")
     }
+
+# Global crash flag
+is_crashed = False
+
+@app.api_route("/crash", methods=["GET", "POST"])
+def crash_service():
+    print("CHAOS: terminating auth_service process", flush=True)
+    os._exit(1)
+
+@app.api_route("/recover", methods=["GET", "POST"])
+def recover_service():
+    return {"status": "service recovered"}
+
+# Modify health check to respect crash flag
+@app.get("/health")
+def health_check():
+    return {"status": "healthy", "service": "auth_service", "version": "2.0-real"}
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8001)

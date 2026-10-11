@@ -13,10 +13,10 @@ from evolution.bandit import select_strategy, update_score
 docker_client = docker.from_env()
 
 SERVICES = {
-    "auth_service": "http://127.0.0.1:8001",
-    "user_service": "http://127.0.0.1:8002",
-    "data_service": "http://127.0.0.1:8003",
-    "api_gateway":  "http://127.0.0.1:8000"
+    "auth_service":  "https://auth-service.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io",
+    "user_service":  "https://user-service.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io",
+    "data_service":  "https://data-service.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io",
+    "api_gateway":   "https://api-gateway.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io"
 }
 
 CHECK_INTERVAL = 3
@@ -25,9 +25,11 @@ LOG_FILE = os.path.join(
     '..', '..', 'logs', 'events.log'
 )
 
-service_status = {name: "healthy" for name in SERVICES}
+service_status = {name: "unknown" for name in SERVICES}
 last_healed = {name: 0 for name in SERVICES}
 HEAL_COOLDOWN = 15
+
+FAILURE_STATES = ["crashed", "unreachable", "timeout", "error", "unhealthy"]
 
 def log_event(message):
     timestamp = datetime.now().strftime("%H:%M:%S")
@@ -40,17 +42,25 @@ def log_event(message):
 def check_service(name, url):
     try:
         start = time.time()
-        response = requests.get(f"{url}/health", timeout=3)
+        response = requests.get(f"{url}/health", timeout=15)
         latency = round((time.time() - start) * 1000, 2)
+        if not response.ok:
+            return {
+                "status": "unhealthy",
+                "latency_ms": latency,
+                "http_status": response.status_code,
+            }
         data = response.json()
         return {"status": data.get("status", "unknown"), "latency_ms": latency}
     except requests.exceptions.ConnectionError:
         return {"status": "unreachable", "latency_ms": None}
     except requests.exceptions.Timeout:
         return {"status": "timeout", "latency_ms": None}
+    except Exception as e:
+        return {"status": "error", "latency_ms": None}
 
 def monitor_loop():
-    log_event("Real Monitor started — watching Docker containers...")
+    log_event("Real Monitor started - watching Azure Container Apps...")
     print("-" * 60)
 
     while True:
@@ -59,9 +69,11 @@ def monitor_loop():
             current_status = result["status"]
             previous_status = service_status[name]
 
-            if current_status != previous_status:
-                if current_status in ["crashed", "unreachable", "timeout"]:
-                    log_event(f"FAILURE DETECTED — {name} is {current_status}")
+            if current_status in FAILURE_STATES:
+                if current_status != previous_status:
+                    http_status = result.get("http_status")
+                    status_detail = f"{current_status} (HTTP {http_status})" if http_status else current_status
+                    log_event(f"FAILURE DETECTED - {name} is {status_detail}")
 
                     time_since_heal = time.time() - last_healed[name]
                     if time_since_heal < HEAL_COOLDOWN:
@@ -78,15 +90,20 @@ def monitor_loop():
                         update_score(strategy, recovery_time, success, service_name=name)
 
                     service_status[name] = current_status
-
                 else:
-                    log_event(f"RECOVERY DETECTED — {name} is back to {current_status}")
-                    service_status[name] = current_status
+                    http_status = result.get("http_status")
+                    status_detail = f"{current_status} (HTTP {http_status})" if http_status else current_status
+                    log_event(f"{name} - {status_detail}")
+
+            elif current_status != previous_status:
+                if previous_status in FAILURE_STATES:
+                    log_event(f"RECOVERY DETECTED - {name} is back to {current_status}")
+                service_status[name] = current_status
 
             else:
                 latency = result["latency_ms"]
                 if latency:
-                    log_event(f"{name} — {current_status} ({latency}ms)")
+                    log_event(f"{name} - {current_status} ({latency}ms)")
 
         print("-" * 60)
         time.sleep(CHECK_INTERVAL)

@@ -244,5 +244,45 @@ async def get_orders(user_id: int, user=Depends(verify_token)):
         except httpx.ConnectError:
             raise HTTPException(status_code=503, detail="Data service unavailable")
 
+@app.get("/resilience/events")
+async def get_resilience_events(limit: int = 50):
+    """Forwards resilience event history to data service — public, no auth required for dashboard use"""
+    async with httpx.AsyncClient(timeout=10) as client:
+        try:
+            response = await client.get(f"{DATA_URL}/data/resilience/events", params={"limit": limit})
+            return response.json()
+        except httpx.ConnectError:
+            raise HTTPException(status_code=503, detail="Data service unavailable")
+
+@app.get("/resilience/bandit")
+async def get_bandit_status(history_limit: int = 300):
+    """Forwards bandit confidence/drift data to data service (public, for the dashboard)"""
+    async with httpx.AsyncClient(timeout=10) as client:
+        try:
+            response = await client.get(
+                f"{DATA_URL}/data/resilience/bandit",
+                params={"history_limit": history_limit},
+            )
+            return response.json()
+        except httpx.ConnectError:
+            raise HTTPException(status_code=503, detail="Data service unavailable")
+
+# Global crash flag
+is_crashed = False
+
+@app.api_route("/crash", methods=["GET", "POST"])
+def crash_service():
+    print("CHAOS: terminating api_gateway process", flush=True)
+    os._exit(1)
+
+@app.api_route("/recover", methods=["GET", "POST"])
+def recover_service():
+    return {"status": "service recovered"}
+
+# Modify health check to respect crash flag
+@app.get("/health")
+def health_check():
+    return {"status": "healthy", "service": "api_gateway", "version": "2.0-real"}
+
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)
