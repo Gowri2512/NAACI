@@ -10,7 +10,7 @@ import os
 from dotenv import load_dotenv
 from database import get_db, engine
 from sqlalchemy import func
-from models import Base, StockCache, Order, HealingEvent, BanditLog
+from models import Base, StockCache, Order, HealingEvent, BanditLog, HealthCheck
 
 load_dotenv()
 
@@ -64,20 +64,11 @@ def get_available_stocks():
 
 @app.get("/data/stocks/{symbol}")
 def get_stock_price(symbol: str, db: Session = Depends(get_db)):
-    """
-    Gets current stock price.
-    First checks cache — if data is fresh (under 5 mins) returns cached.
-    If stale or not cached — fetches from Alpha Vantage API.
-    """
     symbol = symbol.upper()
 
-    # Check cache first
-    cached = db.query(StockCache).filter(
-        StockCache.symbol == symbol
-    ).first()
+    cached = db.query(StockCache).filter(StockCache.symbol == symbol).first()
 
     if cached:
-        # Check if cache is still fresh (under 5 minutes)
         cache_age = datetime.utcnow() - cached.last_updated.replace(tzinfo=None)
         if cache_age < timedelta(minutes=5):
             return {
@@ -88,32 +79,30 @@ def get_stock_price(symbol: str, db: Session = Depends(get_db)):
                 "price_change_percent": cached.price_change_percent,
                 "volume": cached.volume,
                 "cached": True,
+                "stale": False,
                 "last_updated": cached.last_updated
             }
 
-    # Fetch fresh data from Alpha Vantage
+    # Cache missing or old: try a fresh fetch, but fall back gracefully on any failure
     try:
         response = httpx.get(ALPHA_VANTAGE_URL, params={
             "function": "GLOBAL_QUOTE",
             "symbol": symbol,
             "apikey": ALPHA_VANTAGE_KEY
-        }, timeout=10)
+        }, timeout=5)
 
         data = response.json()
         quote = data.get("Global Quote", {})
 
-        if not quote:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Stock {symbol} not found or API limit reached"
-            )
+        # Alpha Vantage signals rate limiting with a "Note" or "Information" key, not an HTTP error
+        if not quote or "Note" in data or "Information" in data:
+            raise ValueError("Alpha Vantage rate-limited or returned no data")
 
         current_price = float(quote.get("05. price", 0))
         price_change = float(quote.get("09. change", 0))
         change_percent = quote.get("10. change percent", "0%").replace("%", "")
         volume = quote.get("06. volume", "0")
 
-        # Update or create cache
         if cached:
             cached.current_price = current_price
             cached.price_change = price_change
@@ -121,7 +110,7 @@ def get_stock_price(symbol: str, db: Session = Depends(get_db)):
             cached.volume = volume
             cached.last_updated = datetime.utcnow()
         else:
-            new_cache = StockCache(
+            cached = StockCache(
                 symbol=symbol,
                 company_name=symbol,
                 current_price=current_price,
@@ -130,8 +119,7 @@ def get_stock_price(symbol: str, db: Session = Depends(get_db)):
                 volume=volume,
                 last_updated=datetime.utcnow()
             )
-            db.add(new_cache)
-
+            db.add(cached)
         db.commit()
 
         return {
@@ -141,11 +129,25 @@ def get_stock_price(symbol: str, db: Session = Depends(get_db)):
             "price_change_percent": float(change_percent),
             "volume": volume,
             "cached": False,
+            "stale": False,
             "last_updated": datetime.utcnow()
         }
 
-    except httpx.TimeoutException:
-        raise HTTPException(status_code=504, detail="Stock API timeout")
+    except (httpx.TimeoutException, httpx.RequestError, ValueError):
+        # External API failed or rate-limited: serve the old cached price instead of an error
+        if cached:
+            return {
+                "symbol": cached.symbol,
+                "company_name": cached.company_name,
+                "current_price": cached.current_price,
+                "price_change": cached.price_change,
+                "price_change_percent": cached.price_change_percent,
+                "volume": cached.volume,
+                "cached": True,
+                "stale": True,
+                "last_updated": cached.last_updated
+            }
+        raise HTTPException(status_code=503, detail=f"Price data for {symbol} temporarily unavailable")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -251,77 +253,40 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
         for e in events
     ]
 
-@app.get("/data/resilience/bandit")
-def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
-    """Bandit reasoning for the dashboard: current confidence per strategy,
-    confidence history for charts, and any drift events."""
-    history_limit = min(history_limit, 600)
-
-    summary = []
-    for name in ["RESTART", "STOP_START", "RECREATE"]:
-        latest = (
-            db.query(BanditLog)
-            .filter(BanditLog.action == "ucb", BanditLog.strategy == name)
-            .order_by(BanditLog.timestamp.desc())
-            .first()
+@app.get("/data/resilience/health")
+def get_health_status(points: int = 60, db: Session = Depends(get_db)):
+    """Latest status per service plus recent latency history, for the Phase 2 dashboard panel."""
+    points = min(points, 200)
+    services = []
+    history = {}
+    for name in ["auth_service", "user_service", "data_service", "api_gateway"]:
+        rows = (
+            db.query(HealthCheck)
+            .filter(HealthCheck.service_name == name)
+            .order_by(HealthCheck.timestamp.desc())
+            .limit(points)
+            .all()
         )
-        decisions = (
-            db.query(func.count(BanditLog.id))
-            .filter(BanditLog.action == "select", BanditLog.strategy == name)
-            .scalar()
-        )
-        # Random-floor picks are logged without a confidence bonus
-        explored = (
-            db.query(func.count(BanditLog.id))
-            .filter(BanditLog.action == "select", BanditLog.strategy == name,
-                    BanditLog.confidence_bonus.is_(None))
-            .scalar()
-        )
-        bonus = None
-        if latest and latest.confidence_bonus is not None and latest.confidence_bonus < 999:
-            bonus = float(latest.confidence_bonus)
-        summary.append({
-            "strategy": name,
-            "score": float(latest.score) if latest else None,
-            "uses": latest.uses if latest else 0,
-            "confidence_bonus": bonus,
-            "times_picked": decisions,
-            "times_explored": explored,
-        })
-
-    rows = (
-        db.query(BanditLog)
-        .filter(BanditLog.action == "ucb", BanditLog.confidence_bonus < 999)
-        .order_by(BanditLog.timestamp.desc())
-        .limit(history_limit)
-        .all()
-    )
-    history = [
-        {
-            "timestamp": r.timestamp.isoformat() if r.timestamp else None,
-            "strategy": r.strategy,
-            "confidence_bonus": float(r.confidence_bonus),
-        }
-        for r in reversed(rows)
-    ]
-
-    drift_rows = (
-        db.query(BanditLog)
-        .filter(BanditLog.drifted == True)
-        .order_by(BanditLog.timestamp.desc())
-        .limit(20)
-        .all()
-    )
-    drift_events = [
-        {
-            "timestamp": d.timestamp.isoformat() if d.timestamp else None,
-            "strategy": d.strategy,
-            "service_name": d.service_name,
-        }
-        for d in drift_rows
-    ]
-
-    return {"strategies": summary, "history": history, "drift_events": drift_events}
+        rows.reverse()  # oldest first, ready for charting
+        history[name] = [
+            {
+                "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+                "status": r.status,
+                "latency_ms": float(r.latency_ms) if r.latency_ms is not None else None,
+            }
+            for r in rows
+        ]
+        if rows:
+            last = rows[-1]
+            services.append({
+                "service_name": name,
+                "status": last.status,
+                "latency_ms": float(last.latency_ms) if last.latency_ms is not None else None,
+                "timestamp": last.timestamp.isoformat() if last.timestamp else None,
+            })
+        else:
+            services.append({"service_name": name, "status": "unknown", "latency_ms": None, "timestamp": None})
+    return {"services": services, "history": history}
 
 # Global crash flag
 is_crashed = False
