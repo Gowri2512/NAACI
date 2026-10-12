@@ -6,10 +6,9 @@ from datetime import datetime, timedelta
 import httpx
 import uvicorn
 import os
-import os
 from dotenv import load_dotenv
-from database import get_db, engine
 from sqlalchemy import func
+from database import get_db, engine
 from models import Base, StockCache, Order, HealingEvent, BanditLog, HealthCheck
 
 load_dotenv()
@@ -62,94 +61,49 @@ def get_available_stocks():
 
 # ─── Stock Price ───────────────────────────────────────────────────────────────
 
+STALE_AFTER_SECONDS = 2700  # 45 minutes
+
+
 @app.get("/data/stocks/{symbol}")
 def get_stock_price(symbol: str, db: Session = Depends(get_db)):
+    """Read stock prices from Neon only; never call an external quote API."""
     symbol = symbol.upper()
 
-    cached = db.query(StockCache).filter(StockCache.symbol == symbol).first()
+    if symbol not in AVAILABLE_STOCKS:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{symbol} is not an available stock",
+        )
 
-    if cached:
-        cache_age = datetime.utcnow() - cached.last_updated.replace(tzinfo=None)
-        if cache_age < timedelta(minutes=5):
-            return {
-                "symbol": cached.symbol,
-                "company_name": cached.company_name,
-                "current_price": cached.current_price,
-                "price_change": cached.price_change,
-                "price_change_percent": cached.price_change_percent,
-                "volume": cached.volume,
-                "cached": True,
-                "stale": False,
-                "last_updated": cached.last_updated
-            }
+    cached = (
+        db.query(StockCache)
+        .filter(StockCache.symbol == symbol)
+        .first()
+    )
 
-    # Cache missing or old: try a fresh fetch, but fall back gracefully on any failure
-    try:
-        response = httpx.get(ALPHA_VANTAGE_URL, params={
-            "function": "GLOBAL_QUOTE",
-            "symbol": symbol,
-            "apikey": ALPHA_VANTAGE_KEY
-        }, timeout=5)
+    if not cached:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Price for {symbol} isn't available yet",
+        )
 
-        data = response.json()
-        quote = data.get("Global Quote", {})
+    age = (
+        datetime.utcnow() - cached.last_updated.replace(tzinfo=None)
+    ).total_seconds()
 
-        # Alpha Vantage signals rate limiting with a "Note" or "Information" key, not an HTTP error
-        if not quote or "Note" in data or "Information" in data:
-            raise ValueError("Alpha Vantage rate-limited or returned no data")
+    return {
+        "symbol": cached.symbol,
+        "company_name": cached.company_name,
+        "current_price": cached.current_price,
+        "price_change": cached.price_change,
+        "price_change_percent": cached.price_change_percent,
+        "volume": cached.volume,
+        "cached": True,
+        "stale": age > STALE_AFTER_SECONDS,
+        "age_seconds": max(0, int(age)),
+        "last_updated": cached.last_updated,
+    }
 
-        current_price = float(quote.get("05. price", 0))
-        price_change = float(quote.get("09. change", 0))
-        change_percent = quote.get("10. change percent", "0%").replace("%", "")
-        volume = quote.get("06. volume", "0")
-
-        if cached:
-            cached.current_price = current_price
-            cached.price_change = price_change
-            cached.price_change_percent = float(change_percent)
-            cached.volume = volume
-            cached.last_updated = datetime.utcnow()
-        else:
-            cached = StockCache(
-                symbol=symbol,
-                company_name=symbol,
-                current_price=current_price,
-                price_change=price_change,
-                price_change_percent=float(change_percent),
-                volume=volume,
-                last_updated=datetime.utcnow()
-            )
-            db.add(cached)
-        db.commit()
-
-        return {
-            "symbol": symbol,
-            "current_price": current_price,
-            "price_change": price_change,
-            "price_change_percent": float(change_percent),
-            "volume": volume,
-            "cached": False,
-            "stale": False,
-            "last_updated": datetime.utcnow()
-        }
-
-    except (httpx.TimeoutException, httpx.RequestError, ValueError):
-        # External API failed or rate-limited: serve the old cached price instead of an error
-        if cached:
-            return {
-                "symbol": cached.symbol,
-                "company_name": cached.company_name,
-                "current_price": cached.current_price,
-                "price_change": cached.price_change,
-                "price_change_percent": cached.price_change_percent,
-                "volume": cached.volume,
-                "cached": True,
-                "stale": True,
-                "last_updated": cached.last_updated
-            }
-        raise HTTPException(status_code=503, detail=f"Price data for {symbol} temporarily unavailable")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 # ─── Stock History ─────────────────────────────────────────────────────────────
 
@@ -253,6 +207,78 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
         for e in events
     ]
 
+@app.get("/data/resilience/bandit")
+def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
+    """Bandit reasoning for the dashboard: current confidence per strategy,
+    confidence history for charts, and any drift events."""
+    history_limit = min(history_limit, 600)
+
+    summary = []
+    for name in ["RESTART", "STOP_START", "RECREATE"]:
+        latest = (
+            db.query(BanditLog)
+            .filter(BanditLog.action == "ucb", BanditLog.strategy == name)
+            .order_by(BanditLog.timestamp.desc())
+            .first()
+        )
+        decisions = (
+            db.query(func.count(BanditLog.id))
+            .filter(BanditLog.action == "select", BanditLog.strategy == name)
+            .scalar()
+        )
+        # Random-floor picks are logged without a confidence bonus
+        explored = (
+            db.query(func.count(BanditLog.id))
+            .filter(BanditLog.action == "select", BanditLog.strategy == name,
+                    BanditLog.confidence_bonus.is_(None))
+            .scalar()
+        )
+        bonus = None
+        if latest and latest.confidence_bonus is not None and latest.confidence_bonus < 999:
+            bonus = float(latest.confidence_bonus)
+        summary.append({
+            "strategy": name,
+            "score": float(latest.score) if latest else None,
+            "uses": latest.uses if latest else 0,
+            "confidence_bonus": bonus,
+            "times_picked": decisions,
+            "times_explored": explored,
+        })
+
+    rows = (
+        db.query(BanditLog)
+        .filter(BanditLog.action == "ucb", BanditLog.confidence_bonus < 999)
+        .order_by(BanditLog.timestamp.desc())
+        .limit(history_limit)
+        .all()
+    )
+    history = [
+        {
+            "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+            "strategy": r.strategy,
+            "confidence_bonus": float(r.confidence_bonus),
+        }
+        for r in reversed(rows)
+    ]
+
+    drift_rows = (
+        db.query(BanditLog)
+        .filter(BanditLog.drifted == True)
+        .order_by(BanditLog.timestamp.desc())
+        .limit(20)
+        .all()
+    )
+    drift_events = [
+        {
+            "timestamp": d.timestamp.isoformat() if d.timestamp else None,
+            "strategy": d.strategy,
+            "service_name": d.service_name,
+        }
+        for d in drift_rows
+    ]
+
+    return {"strategies": summary, "history": history, "drift_events": drift_events}
+
 @app.get("/data/resilience/health")
 def get_health_status(points: int = 60, db: Session = Depends(get_db)):
     """Latest status per service plus recent latency history, for the Phase 2 dashboard panel."""
@@ -288,8 +314,7 @@ def get_health_status(points: int = 60, db: Session = Depends(get_db)):
             services.append({"service_name": name, "status": "unknown", "latency_ms": None, "timestamp": None})
     return {"services": services, "history": history}
 
-# Global crash flag
-is_crashed = False
+# ─── Chaos / Recovery ───────────────────────────────────────────────────────────
 
 @app.api_route("/crash", methods=["GET", "POST"])
 def crash_service():
@@ -299,11 +324,6 @@ def crash_service():
 @app.api_route("/recover", methods=["GET", "POST"])
 def recover_service():
     return {"status": "service recovered"}
-
-# Modify health check to respect crash flag
-@app.get("/health")
-def health_check():
-    return {"status": "healthy", "service": "data_service", "version": "2.0-real"}
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8003)
