@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import HudBackground from './shared/components/HudBackground';
+import AlertWatcher from './shared/components/AlertWatcher';
 import Home from './shared/pages/Home';
 import Login from './apps/markets/pages/Login';
 import Register from './apps/markets/pages/register';
@@ -15,6 +16,7 @@ function App() {
   return (
     <BrowserRouter>
       <HudBackground />
+      <AlertWatcher />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<Login />} />

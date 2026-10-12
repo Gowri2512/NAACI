@@ -4,11 +4,19 @@
 
 .alerts-content {
   padding: 20px 32px;
-  max-width: 700px;
+  max-width: 860px;
+}
+
+.alerts-title-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
 }
 
 .alerts-content h1 {
-  margin: 0 0 20px 0;
+  margin: 0;
   font-size: 22px;
   background: linear-gradient(90deg, #00D9FF, #B026FF);
   -webkit-background-clip: text;
@@ -16,10 +24,21 @@
   color: transparent;
 }
 
+.alerts-count {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #00D9FF;
+  background: rgba(0, 217, 255, 0.1);
+  border: 1px solid rgba(0, 217, 255, 0.4);
+  padding: 3px 10px;
+  border-radius: 12px;
+}
+
 .alert-form {
   display: flex;
   gap: 10px;
-  margin-bottom: 24px;
+  margin-bottom: 12px;
   flex-wrap: wrap;
 }
 
@@ -40,7 +59,7 @@
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
-  color-scheme: dark; /* tells the browser to render the native option list dark */
+  color-scheme: dark;
   padding-right: 34px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1L6 6L11 1' stroke='%2300D9FF' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
@@ -83,23 +102,83 @@
   opacity: 0.9;
 }
 
+/* Hints under the form */
+.alert-hint {
+  margin: 0 0 6px 0;
+  font-size: 13px;
+  color: #5a7ba8;
+}
+
+.alert-hint.warn {
+  color: #eab308;
+}
+
 .alert-list {
   list-style: none;
   padding: 0;
-  margin: 0;
+  margin: 18px 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Glowing cut-corner frame around each alert */
+.alert-item-wrap {
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, rgba(0, 217, 255, 0.55), rgba(139, 44, 255, 0.35));
+  clip-path: polygon(0 12px, 12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+
+.alert-item-wrap.triggered {
+  background: linear-gradient(135deg, #22c55e, #00D9FF);
 }
 
 .alert-item {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: linear-gradient(135deg, rgba(10,15,36,0.8), rgba(13,10,38,0.8));
-  border: 1px solid rgba(0, 217, 255, 0.2);
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin-bottom: 10px;
+  gap: 16px;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(0 11px, 11px 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%);
+  padding: 14px 18px;
   font-size: 14px;
   color: #E8F4FF;
+}
+
+.alert-main {
+  min-width: 0;
+}
+
+.alert-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.alert-logo {
+  width: 26px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 7px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 10px rgba(0, 217, 255, 0.3);
+}
+
+.alert-logo-fallback {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  background: linear-gradient(135deg, #00D9FF, #B026FF);
 }
 
 .alert-symbol-badge {
@@ -112,7 +191,6 @@
   letter-spacing: 0.5px;
   padding: 3px 8px;
   border-radius: 5px;
-  margin-right: 8px;
 }
 
 .alert-condition {
@@ -121,7 +199,55 @@
 
 .alert-target {
   color: #E8F4FF;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.alert-sub {
+  margin: 6px 0 0 0;
+  font-size: 12px;
+  color: #5a7ba8;
+}
+
+.alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.alert-status {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  padding: 3px 9px;
+  border-radius: 10px;
+}
+
+.alert-status.active {
+  color: #00D9FF;
+  background: rgba(0, 217, 255, 0.12);
+  border: 1px solid rgba(0, 217, 255, 0.4);
+}
+
+.alert-status.triggered {
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.rearm-alert-btn {
+  background: rgba(0, 217, 255, 0.1);
+  border: 1px solid rgba(0, 217, 255, 0.5);
+  color: #00D9FF;
+  padding: 5px 14px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.rearm-alert-btn:hover {
+  background: rgba(0, 217, 255, 0.2);
+  box-shadow: 0 0 10px rgba(0, 217, 255, 0.3);
 }
 
 .remove-alert-btn {
@@ -143,4 +269,11 @@
 .no-results {
   color: #5a7ba8;
   font-size: 14px;
+  margin-top: 18px;
+}
+
+@media (max-width: 640px) {
+  .alerts-content {
+    padding: 16px;
+  }
 }
