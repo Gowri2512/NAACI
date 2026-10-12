@@ -7,12 +7,19 @@
 }
 
 .portfolio-content h1 {
+  display: inline-block;
   margin: 0 0 20px 0;
   font-size: 22px;
   background: linear-gradient(90deg, #00D9FF, #B026FF);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+.portfolio-note {
+  color: #5a7ba8;
+  font-size: 13px;
+  margin: -8px 0 16px 0;
 }
 
 .portfolio-summary {
@@ -109,6 +116,41 @@
   text-shadow: 0 0 6px rgba(255, 77, 109, 0.3);
 }
 
+.holdings-table .na {
+  color: #5a7ba8;
+}
+
+/* Logo + symbol + name in the first column */
+.holding-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.holding-logo {
+  width: 28px;
+  height: 28px;
+  padding: 3px;
+  border-radius: 7px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 10px rgba(0, 217, 255, 0.3);
+}
+
+.holding-logo-fallback {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  background: linear-gradient(135deg, #00D9FF, #B026FF);
+  box-shadow: 0 0 10px rgba(0, 217, 255, 0.3);
+}
+
 .holding-symbol {
   font-weight: 700;
   display: block;
@@ -117,4 +159,17 @@
 .holding-name {
   color: #5a7ba8;
   font-size: 12px;
+}
+
+/* Yellow tag shown when a price is old */
+.stale-badge {
+  margin-left: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #eab308;
+  background: rgba(234, 179, 8, 0.12);
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  padding: 1px 7px;
+  border-radius: 10px;
 }

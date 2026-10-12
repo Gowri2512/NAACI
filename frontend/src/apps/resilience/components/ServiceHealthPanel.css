@@ -1,0 +1,214 @@
+.health-section {
+  margin: 24px 0;
+}
+
+.health-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.health-title {
+  margin: 0;
+  font-size: 20px;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.health-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #22c55e;
+}
+
+.health-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+  animation: healthPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes healthPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.health-subtitle {
+  margin: 6px 0 16px 0;
+  font-size: 13px;
+  color: #5a7ba8;
+}
+
+.health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 16px;
+}
+
+.health-empty {
+  color: #5a7ba8;
+  font-size: 14px;
+}
+
+/* ---------- One service card (glowing cut-corner frame) ---------- */
+.health-card-wrap {
+  display: flex;
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #00D9FF, #8B2CFF, #B026FF, #00D9FF);
+  clip-path: polygon(0 14px, 14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+  box-shadow: 0 0 20px rgba(0, 217, 255, 0.2);
+  transition: background 0.3s ease;
+}
+
+/* A down service gets a red frame */
+.health-card-wrap.down {
+  background: linear-gradient(135deg, #ff4d6d, #B026FF, #ff4d6d);
+}
+
+.health-card-wrap.unknown {
+  background: linear-gradient(135deg, rgba(90, 123, 168, 0.5), rgba(90, 123, 168, 0.2));
+}
+
+.health-card {
+  flex: 1;
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(0 13px, 13px 0, 100% 0, 100% calc(100% - 13px), calc(100% - 13px) 100%, 0 100%);
+  padding: 16px 18px;
+  color: #E8F4FF;
+}
+
+.health-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.health-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.health-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.health-dot.healthy {
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+}
+
+.health-dot.down {
+  background: #ff4d6d;
+  box-shadow: 0 0 8px #ff4d6d;
+  animation: healthPulse 0.9s ease-in-out infinite;
+}
+
+.health-dot.unknown {
+  background: #5a7ba8;
+}
+
+.health-state {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.health-state.healthy {
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.health-state.down {
+  color: #ff4d6d;
+  background: rgba(255, 77, 109, 0.12);
+}
+
+.health-state.unknown {
+  color: #5a7ba8;
+  background: rgba(90, 123, 168, 0.15);
+}
+
+.health-latency {
+  margin: 12px 0 4px 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.health-latency.none {
+  font-size: 18px;
+  color: #5a7ba8;
+}
+
+.health-latency.none.down {
+  color: #ff4d6d;
+  text-shadow: 0 0 8px rgba(255, 77, 109, 0.4);
+}
+
+.health-unit {
+  font-size: 13px;
+  font-weight: 500;
+  color: #5a7ba8;
+}
+
+/* Mini-graph (min-width: 0 lets it shrink inside the flex layout) */
+.health-spark {
+  height: 60px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.health-spark .recharts-line-curve {
+  filter: drop-shadow(0 0 3px rgba(0, 217, 255, 0.7));
+}
+
+.health-card-wrap.down .health-spark .recharts-line-curve {
+  filter: drop-shadow(0 0 3px rgba(255, 77, 109, 0.7));
+}
+
+.health-spark-empty {
+  font-size: 11px;
+  color: #5a7ba8;
+}
+
+.health-checked {
+  margin: 6px 0 0 0;
+  font-size: 11px;
+  color: #5a7ba8;
+}
+
+.health-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: rgba(10, 15, 36, 0.95);
+  border: 1px solid #00D9FF;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 11px;
+  color: #5a7ba8;
+  box-shadow: 0 0 10px rgba(0, 217, 255, 0.3);
+}
+
+.health-tooltip strong {
+  color: #ffffff;
+  font-size: 13px;
+}

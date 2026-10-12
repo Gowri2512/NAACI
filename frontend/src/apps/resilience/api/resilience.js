@@ -1,5 +1,6 @@
-const EVENTS_URL =
-  'https://api-gateway.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io/resilience/events?limit=100';
+const BASE_URL = 'https://api-gateway.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io';
+const EVENTS_URL = `${BASE_URL}/resilience/events?limit=100`;
+const HEALTH_URL = `${BASE_URL}/resilience/health?points=60`;
 
 // The 4 services, in the order the dashboard shows them.
 // "keys" are the names the API might use for each service.
@@ -42,6 +43,28 @@ const formatTime = (timestamp) =>
 const newestFirst = (events) =>
   [...events].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
+// API status -> 3 simple states for the monitoring cards
+const healthState = (status) => {
+  if (status === 'healthy') return 'healthy';
+  if (!status || status === 'unknown') return 'unknown';
+  return 'down'; // unhealthy, timeout, unreachable, error
+};
+
+// Finds one service's monitoring readings: the newest one, plus the whole history
+const findReadings = (health, svc) => {
+  if (!health) return { latest: null, readings: [] };
+  const history = health.history || {};
+  const historyKey = Object.keys(history).find((key) =>
+    svc.keys.includes(normalize(key))
+  );
+  const readings = historyKey ? history[historyKey] || [] : [];
+  const now = (health.services || []).find((c) =>
+    svc.keys.includes(normalize(c.service_name))
+  );
+  const latest = now || readings[readings.length - 1] || null;
+  return { latest, readings };
+};
+
 // ---------- Fetch ----------
 export const fetchResilienceEvents = async () => {
   const response = await fetch(EVENTS_URL);
@@ -51,20 +74,47 @@ export const fetchResilienceEvents = async () => {
   return data;
 };
 
-// ---------- Converters (API events -> shapes your components expect) ----------
+export const fetchHealth = async () => {
+  const response = await fetch(HEALTH_URL);
+  if (!response.ok) throw new Error(`Health API returned ${response.status}`);
+  const data = await response.json();
+  if (!data || typeof data !== 'object' || !data.history) {
+    throw new Error('Unexpected response from health API');
+  }
+  return data;
+};
+
+// ---------- Converters: healing events ----------
 
 // -> [{ id, name, status }]  (status: healthy / healing / crashed)
-export const buildServices = (events) => {
+// Starts from the latest healing event. If a monitoring check is NEWER than
+// that event, the check decides instead (so a missing "healed" event can't
+// leave a service stuck on "healing").
+export const buildServices = (events, health = null) => {
   const sorted = newestFirst(events);
+
   return SERVICE_LIST.map((svc) => {
-    const latest = sorted.find(
+    const latestEvent = sorted.find(
       (e) => svc.keys.includes(normalize(e.service_name)) && STATUS_BY_EVENT[e.event_type]
     );
-    return {
-      id: svc.id,
-      name: svc.name,
-      status: latest ? STATUS_BY_EVENT[latest.event_type] : 'healthy',
-    };
+    let status = latestEvent ? STATUS_BY_EVENT[latestEvent.event_type] : 'healthy';
+
+    const { latest } = findReadings(health, svc);
+    if (latest && latest.timestamp) {
+      const checkIsNewer =
+        !latestEvent || new Date(latest.timestamp) > new Date(latestEvent.timestamp);
+
+      if (checkIsNewer) {
+        const state = healthState(latest.status);
+        if (state === 'healthy') {
+          status = 'healthy';
+        } else if (state === 'down' && status !== 'healing') {
+          status = 'crashed';
+        }
+      }
+    }
+
+    return { id: svc.id, name: svc.name, status };
   });
 };
 
@@ -158,4 +208,57 @@ export const buildStrategyScores = (events) => {
       return { strategy: strategyLabel(r.strategy), score: Number(score.toFixed(2)) };
     })
     .sort((a, b) => b.score - a.score);
+};
+
+// ---------- Converters: monitoring (Phase 2) ----------
+
+// -> one card per service:
+// { id, name, state, rawStatus, latency, checkedAt, points: [{ time, latency }] }
+// A latency of null means "no response", and shows as a gap in the line.
+export const buildHealthCards = (health) =>
+  SERVICE_LIST.map((svc) => {
+    const { latest, readings } = findReadings(health, svc);
+
+    return {
+      id: svc.id,
+      name: svc.name,
+      state: latest ? healthState(latest.status) : 'unknown',
+      rawStatus: latest ? latest.status : 'unknown',
+      latency: latest && latest.latency_ms != null ? latest.latency_ms : null,
+      checkedAt: latest ? formatTime(latest.timestamp) : null,
+      points: readings.map((r) => ({
+        time: formatTime(r.timestamp),
+        latency: r.latency_ms,
+      })),
+    };
+  });
+
+// -> [{ time, latency }]: the average latency of all services, one point per minute
+export const buildLatencySeries = (health) => {
+  const history = health.history || {};
+  const buckets = {};
+
+  Object.values(history).forEach((readings) => {
+    (readings || []).forEach((reading) => {
+      if (reading.latency_ms == null) return; // skip "no response" readings
+      const minute = new Date(reading.timestamp);
+      minute.setSeconds(0, 0);
+      const key = minute.getTime();
+      if (!buckets[key]) buckets[key] = { total: 0, count: 0 };
+      buckets[key].total += Number(reading.latency_ms);
+      buckets[key].count += 1;
+    });
+  });
+
+  return Object.keys(buckets)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((key) => ({
+      time: new Date(key).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }),
+      latency: Math.round(buckets[key].total / buckets[key].count),
+    }));
 };

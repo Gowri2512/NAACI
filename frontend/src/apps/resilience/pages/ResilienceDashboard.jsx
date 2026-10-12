@@ -1,21 +1,24 @@
 import { useState, useEffect, useMemo } from 'react';
-import { mockLatencyHistory } from '../api/mockData';
 import {
   fetchResilienceEvents,
+  fetchHealth,
   buildServices,
   buildEventLog,
   buildRecoveryHistory,
   buildStrategyScores,
+  buildHealthCards,
+  buildLatencySeries,
 } from '../api/resilience';
 import HUD from '../components/HUD';
 import NeuralCore from '../components/NeuralCore';
 import ThoughtStream from '../components/ThoughtStream';
 import LatencyGraph from '../components/LatencyGraph';
 import StrategyEngine from '../components/StrategyEngine';
+import ServiceHealthPanel from '../components/ServiceHealthPanel';
 import ScrollReveal from '../../../shared/components/ScrollReveal';
 import './ResilienceDashboard.css';
 
-const REFRESH_MS = 5000; // ask the backend for new events every 5 seconds
+const REFRESH_MS = 5000; // ask the backend for new data every 5 seconds
 
 // Small helper for status messages
 function PanelMessage({ children }) {
@@ -26,6 +29,7 @@ function PanelMessage({ children }) {
 
 function ResilienceDashboard() {
   const [rawEvents, setRawEvents] = useState([]);
+  const [health, setHealth] = useState(null);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
 
@@ -34,16 +38,18 @@ function ResilienceDashboard() {
     let cancelled = false;
 
     const load = async () => {
-      try {
-        const data = await fetchResilienceEvents();
-        if (cancelled) return;
-        setRawEvents(data);
-        setOffline(false);
-      } catch (err) {
-        if (!cancelled) setOffline(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      // Two requests at once. If one fails, the other still works.
+      const [eventsResult, healthResult] = await Promise.allSettled([
+        fetchResilienceEvents(),
+        fetchHealth(),
+      ]);
+      if (cancelled) return;
+
+      if (eventsResult.status === 'fulfilled') setRawEvents(eventsResult.value);
+      if (healthResult.status === 'fulfilled') setHealth(healthResult.value);
+
+      setOffline(eventsResult.status === 'rejected');
+      setLoading(false);
     };
 
     load();
@@ -56,11 +62,14 @@ function ResilienceDashboard() {
     };
   }, []);
 
-  // Turn the raw API events into the shapes the components expect
-  const services = useMemo(() => buildServices(rawEvents), [rawEvents]);
+  // Turn the raw API data into the shapes the components expect
+  // (service status uses BOTH healing events and monitoring checks)
+  const services = useMemo(() => buildServices(rawEvents, health), [rawEvents, health]);
   const eventLog = useMemo(() => buildEventLog(rawEvents), [rawEvents]);
   const recoveryHistory = useMemo(() => buildRecoveryHistory(rawEvents), [rawEvents]);
   const strategyScores = useMemo(() => buildStrategyScores(rawEvents), [rawEvents]);
+  const healthCards = useMemo(() => (health ? buildHealthCards(health) : []), [health]);
+  const latencySeries = useMemo(() => (health ? buildLatencySeries(health) : []), [health]);
 
   const healthRatio = useMemo(() => {
     const healthyCount = services.filter((s) => s.status === 'healthy').length;
@@ -103,26 +112,33 @@ function ResilienceDashboard() {
         <NeuralCore services={services} />
       </ScrollReveal>
 
+      <ScrollReveal delay={50}>
+        <ServiceHealthPanel cards={healthCards} />
+      </ScrollReveal>
+
       <ScrollReveal delay={100}>
         <ThoughtStream events={eventLog} />
       </ScrollReveal>
 
       <div className="resilience-grid-2col">
         <ScrollReveal delay={150}>
-          {/* Still simulated: the API has no latency data yet */}
-          <LatencyGraph
-            data={mockLatencyHistory}
-            title="Latency (simulated)"
-            dataKey="latency"
-            color="#eab308"
-            unit="ms"
-            icon={
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
-                <path d="M3 17l5-5 4 4 8-8" />
-                <path d="M14 8h6v6" />
-              </svg>
-            }
-          />
+          {latencySeries.length > 0 ? (
+            <LatencyGraph
+              data={latencySeries}
+              title="Latency (average of all services)"
+              dataKey="latency"
+              color="#eab308"
+              unit="ms"
+              icon={
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
+                  <path d="M3 17l5-5 4 4 8-8" />
+                  <path d="M14 8h6v6" />
+                </svg>
+              }
+            />
+          ) : (
+            <PanelMessage>Waiting for monitor data...</PanelMessage>
+          )}
         </ScrollReveal>
         <ScrollReveal delay={200}>
           {recoveryHistory.length > 0 ? (
