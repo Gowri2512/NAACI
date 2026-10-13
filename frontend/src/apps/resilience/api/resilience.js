@@ -1,6 +1,7 @@
-const BASE_URL = 'https://api-gateway.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io';
-const EVENTS_URL = `${BASE_URL}/resilience/events?limit=100`;
-const HEALTH_URL = `${BASE_URL}/resilience/health?points=60`;
+import { API_BASE_URL } from '../../../config';
+
+const EVENTS_URL = `${API_BASE_URL}/resilience/events?limit=100`;
+const HEALTH_URL = `${API_BASE_URL}/resilience/health?points=60`;
 
 // The 4 services, in the order the dashboard shows them.
 // "keys" are the names the API might use for each service.

@@ -1,5 +1,6 @@
-const BANDIT_URL =
-  'https://api-gateway.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io/resilience/bandit?history_limit=300';
+import { API_BASE_URL } from '../../../config';
+
+const BANDIT_URL = `${API_BASE_URL}/resilience/bandit?history_limit=300`;
 
 // Name and colour for each strategy
 export const STRATEGY_STYLE = {
