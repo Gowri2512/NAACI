@@ -3,6 +3,8 @@ import { useParams, Link } from 'react-router-dom';
 import { getStockDetail, getStockHistory } from '../api/stocks';
 import { getWatchlist, addToWatchlist, removeFromWatchlist } from '../api/watchlist';
 import PriceChart from '../components/PriceChart';
+import MarketStatusBar from '../../../shared/components/MarketStatusBar';
+import { isMarketOpen, getAgeSeconds, formatAge } from '../../../shared/utils/marketStatus';
 import './StockDetail.css';
 
 const MAX_LIVE_POINTS = 120; // 120 points x 5 seconds = the last 10 minutes
@@ -49,7 +51,12 @@ function StockDetail() {
           setHistoryData([]);
         }
       } catch (err) {
-        setError('Failed to load stock data.');
+        // 503 means the backend has no price for this stock yet
+        setError(
+          err.response?.status === 503
+            ? 'The price for this stock is not loaded yet. Please try again in a minute.'
+            : 'Failed to load stock data.'
+        );
       } finally {
         setLoading(false);
       }
@@ -103,10 +110,15 @@ function StockDetail() {
   }
 
   const isPositive = stock.price_change_percent >= 0;
+  const age = formatAge(getAgeSeconds(stock));
+  // A price older than 45 minutes is normal while the market is closed
+  const showDelayed = Boolean(stock.stale) && isMarketOpen();
 
   return (
     <div className="detail-page">
       <Link to="/dashboard" className="back-link">← Back</Link>
+
+      <MarketStatusBar flush />
 
       <div className="detail-header">
         <div>
@@ -118,6 +130,12 @@ function StockDetail() {
           <span className={`stock-change ${isPositive ? 'positive' : 'negative'}`}>
             {isPositive ? '+' : ''}{stock.price_change_percent.toFixed(2)}%
           </span>
+          {showDelayed && <span className="stale-badge">DELAYED</span>}
+          {age && (
+            <p style={{ margin: '8px 0 0 0', fontSize: '12px', color: '#5a7ba8' }}>
+              Updated {age}
+            </p>
+          )}
         </div>
       </div>
 

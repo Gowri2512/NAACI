@@ -1,0 +1,185 @@
+.bandit-section {
+  margin: 24px 0;
+}
+
+.bandit-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.bandit-title {
+  margin: 0;
+  font-size: 20px;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bandit-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #22c55e;
+}
+
+.bandit-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+  animation: banditPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes banditPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.bandit-subtitle {
+  margin: 6px 0 16px 0;
+  font-size: 13px;
+  color: #5a7ba8;
+  max-width: 900px;
+}
+
+.bandit-empty {
+  color: #5a7ba8;
+  font-size: 14px;
+  margin: 0;
+}
+
+.bandit-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.bandit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+/* ---------- Glowing cut-corner panel ---------- */
+.bandit-frame {
+  display: flex;
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #00D9FF, #8B2CFF, #B026FF, #00D9FF);
+  clip-path: polygon(0 14px, 14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+  box-shadow: 0 0 20px rgba(0, 217, 255, 0.2);
+}
+
+.bandit-panel {
+  flex: 1;
+  min-width: 0;
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(0 13px, 13px 0, 100% 0, 100% calc(100% - 13px), calc(100% - 13px) 100%, 0 100%);
+  padding: 16px 18px;
+  color: #E8F4FF;
+}
+
+.bandit-panel-title {
+  margin: 0 0 4px 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: #00D9FF;
+}
+
+.bandit-panel-sub {
+  margin: 0 0 12px 0;
+  font-size: 12px;
+  color: #5a7ba8;
+}
+
+/* ---------- Strategy cards ---------- */
+.bandit-stat-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.bandit-stat-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.bandit-stat-value {
+  margin: 12px 0 2px 0;
+  font-size: 28px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.bandit-stat-label {
+  margin: 0 0 10px 0;
+  font-size: 11px;
+  color: #5a7ba8;
+}
+
+.bandit-stat-meta {
+  margin: 2px 0 0 0;
+  font-size: 12px;
+  color: #A8C5E0;
+}
+
+/* Soft glow on the lines */
+.bandit-lines .recharts-line-curve {
+  filter: drop-shadow(0 0 3px rgba(0, 217, 255, 0.5));
+}
+
+/* ---------- Drift monitor ---------- */
+.bandit-drift-ok {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0 0;
+  font-size: 14px;
+  color: #22c55e;
+}
+
+.bandit-drift-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+  flex-shrink: 0;
+}
+
+.bandit-drift-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bandit-drift-item {
+  display: flex;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.bandit-drift-time {
+  color: #5a7ba8;
+  min-width: 70px;
+}
+
+.bandit-drift-warn {
+  color: #eab308;
+}

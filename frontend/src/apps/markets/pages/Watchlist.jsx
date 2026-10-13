@@ -5,6 +5,7 @@ import { getWatchlist } from '../api/watchlist';
 import StockCard from '../components/StockCard';
 import './Watchlist.css';
 import Navbar from '../../../shared/components/Navbar';
+import MarketStatusBar from '../../../shared/components/MarketStatusBar';
 
 const REFRESH_MS = 30000; // refresh every 30 seconds
 const MAX_POINTS = 30; // each mini-graph keeps its newest 30 points
@@ -18,7 +19,12 @@ const fetchDetails = async (symbols) => {
     if (result.status === 'fulfilled' && result.value && result.value.symbol) {
       return result.value;
     }
-    return { symbol: symbols[index], unavailable: true };
+    const status = result.reason?.response?.status;
+    return {
+      symbol: symbols[index],
+      unavailable: true,
+      reason: status === 503 ? 'loading' : 'error',
+    };
   });
 };
 
@@ -104,6 +110,8 @@ function Watchlist() {
           </span>
         )}
       </div>
+
+      <MarketStatusBar />
 
       {loading ? (
         <p className="watchlist-status">Loading your watchlist...</p>

@@ -3,6 +3,7 @@ import { getAllStocksWithDetails, getStockDetail } from '../api/stocks';
 import { matchesSearch } from '../api/companyLogos';
 import StockCard from '../components/StockCard';
 import Navbar from '../../../shared/components/Navbar';
+import MarketStatusBar from '../../../shared/components/MarketStatusBar';
 import './Dashboard.css';
 
 const REFRESH_MS = 30000; // refresh every 30 seconds
@@ -107,6 +108,8 @@ function Dashboard() {
           />
         </div>
       </header>
+
+      <MarketStatusBar />
 
       {loading && <p className="dashboard-status">Loading stocks...</p>}
       {error && <p className="dashboard-status error">{error}</p>}

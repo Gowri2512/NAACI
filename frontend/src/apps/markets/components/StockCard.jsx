@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LineChart, Line, YAxis, ResponsiveContainer } from 'recharts';
 import { getLogoUrl, getCompanyName } from '../api/companyLogos';
+import { isMarketOpen, getAgeSeconds, formatAge } from '../../../shared/utils/marketStatus';
 import './StockCard.css';
 
 function StockCard({ stock, history = [], onRetry }) {
@@ -25,6 +26,8 @@ function StockCard({ stock, history = [], onRetry }) {
 
   // ---------- Placeholder card: this symbol failed to load ----------
   if (stock.unavailable) {
+    const isLoading = stock.reason === 'loading';
+
     const handleRetry = async () => {
       setRetrying(true);
       if (onRetry) await onRetry(stock.symbol);
@@ -39,11 +42,13 @@ function StockCard({ stock, history = [], onRetry }) {
               {logo}
               <span className="stock-symbol">{stock.symbol}</span>
             </div>
-            <span className="stock-change offline">OFFLINE</span>
+            <span className="stock-change offline">{isLoading ? 'LOADING' : 'OFFLINE'}</span>
           </div>
           <p className="stock-name">{companyName}</p>
           <div className="stock-bottom">
-            <p className="stock-unavailable-text">Data unavailable</p>
+            <p className="stock-unavailable-text">
+              {isLoading ? 'Price not loaded yet' : 'Data unavailable'}
+            </p>
             <button
               type="button"
               className="retry-btn"
@@ -60,6 +65,11 @@ function StockCard({ stock, history = [], onRetry }) {
 
   // ---------- Normal card ----------
   const isPositive = stock.price_change_percent >= 0;
+
+  // A price older than 45 minutes is normal while the market is closed,
+  // so DELAYED is only shown while the market is open.
+  const showDelayed = Boolean(stock.stale) && isMarketOpen();
+  const age = formatAge(getAgeSeconds(stock));
 
   // Work out the up/down range of the mini-graph, with a little padding
   const prices = history.map((point) => point.price);
@@ -85,7 +95,10 @@ function StockCard({ stock, history = [], onRetry }) {
         <div className="stock-bottom">
           <div className="stock-price-block">
             <p className="stock-price">${stock.current_price.toFixed(2)}</p>
-            {stock.stale && <span className="stale-badge">DELAYED</span>}
+            {showDelayed && <span className="stale-badge">DELAYED</span>}
+            {age && (
+              <span style={{ fontSize: '11px', color: '#5a7ba8' }}>Updated {age}</span>
+            )}
           </div>
 
           <div className={`stock-spark ${isPositive ? 'positive' : 'negative'}`}>

@@ -66,6 +66,96 @@
   text-shadow: 0 0 8px rgba(255, 77, 109, 0.3);
 }
 
+/* ---------- Add-holding form ---------- */
+.holding-form {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.holding-form select,
+.holding-form input {
+  background: rgba(10, 15, 36, 0.7);
+  border: 1px solid rgba(0, 217, 255, 0.3);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #E8F4FF;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.holding-form select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  color-scheme: dark;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1L6 6L11 1' stroke='%2300D9FF' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  cursor: pointer;
+}
+
+.holding-form select option {
+  background: #0B1424;
+  color: #E8F4FF;
+}
+
+.holding-form select:focus,
+.holding-form input:focus {
+  border-color: #00D9FF;
+  box-shadow: 0 0 10px rgba(0, 217, 255, 0.25);
+}
+
+.holding-form input {
+  width: 130px;
+}
+
+.holding-form input::placeholder {
+  color: #5a7ba8;
+}
+
+.add-holding-btn {
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  color: #05070f;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 0 16px rgba(0, 217, 255, 0.35);
+  transition: opacity 0.2s ease;
+}
+
+.add-holding-btn:hover {
+  opacity: 0.9;
+}
+
+.use-price-btn {
+  background: rgba(0, 217, 255, 0.1);
+  border: 1px solid rgba(0, 217, 255, 0.5);
+  color: #00D9FF;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.use-price-btn:hover:not(:disabled) {
+  background: rgba(0, 217, 255, 0.2);
+  box-shadow: 0 0 10px rgba(0, 217, 255, 0.3);
+}
+
+.use-price-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- Holdings table ---------- */
 .holdings-table-wrap {
   padding: 2px;
   border-radius: 4px;
@@ -172,4 +262,30 @@
   border: 1px solid rgba(234, 179, 8, 0.4);
   padding: 1px 7px;
   border-radius: 10px;
+}
+
+.remove-holding-btn {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #ff4d6d;
+  padding: 5px 14px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.remove-holding-btn:hover {
+  background: rgba(239, 68, 68, 0.2);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.25);
+}
+
+@media (max-width: 640px) {
+  .portfolio-content {
+    padding: 16px;
+  }
+
+  .portfolio-summary {
+    flex-direction: column;
+  }
 }

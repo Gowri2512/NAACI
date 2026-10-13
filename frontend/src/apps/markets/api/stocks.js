@@ -1,5 +1,8 @@
 import api from './auth';
 
+// Used only when the backend's symbol list can't be loaded
+const FALLBACK_SYMBOLS = ['AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA', 'META', 'NVDA', 'NFLX', 'AMD', 'INTC'];
+
 export const getStockSymbols = async () => {
   const response = await api.get('/data/stocks');
   return response.data.stocks;
@@ -15,18 +18,34 @@ export const getStockHistory = async (symbol) => {
   return response.data;
 };
 
-// Loads every stock. If one symbol fails, it is NOT dropped any more:
-// it comes back as { symbol, unavailable: true } so the dashboard can
-// show a placeholder card for it.
+// Loads every stock. If one symbol fails, it is NOT dropped:
+// it comes back as { symbol, unavailable: true, reason } so the dashboard
+// can show a placeholder card. reason is 'loading' when the backend says
+// "price not loaded yet" (503), otherwise 'error'.
 export const getAllStocksWithDetails = async () => {
-  const symbols = await getStockSymbols();
+  let symbols;
+  try {
+    symbols = await getStockSymbols();
+    if (!Array.isArray(symbols) || symbols.length === 0) symbols = FALLBACK_SYMBOLS;
+  } catch (err) {
+    // An expired login is a different problem: let the page show its normal error
+    if (err.response && err.response.status === 401) throw err;
+    symbols = FALLBACK_SYMBOLS;
+  }
+
   const results = await Promise.allSettled(
     symbols.map((symbol) => getStockDetail(symbol))
   );
+
   return results.map((result, index) => {
     if (result.status === 'fulfilled' && result.value && result.value.symbol) {
       return result.value;
     }
-    return { symbol: symbols[index], unavailable: true };
+    const status = result.reason?.response?.status;
+    return {
+      symbol: symbols[index],
+      unavailable: true,
+      reason: status === 503 ? 'loading' : 'error',
+    };
   });
 };

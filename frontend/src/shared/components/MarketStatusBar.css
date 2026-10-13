@@ -1,0 +1,69 @@
+.market-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 32px 16px;
+  padding: 8px 14px;
+  background: rgba(10, 15, 36, 0.7);
+  border: 1px solid rgba(0, 217, 255, 0.25);
+  border-radius: 8px;
+  font-size: 12px;
+  color: #A8C5E0;
+}
+
+.market-bar.flush {
+  margin: 0 0 16px 0;
+}
+
+.market-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #E8F4FF;
+}
+
+.market-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.market-dot.open {
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+  animation: marketPulse 1.4s ease-in-out infinite;
+}
+
+.market-dot.closed {
+  background: #eab308;
+  box-shadow: 0 0 8px rgba(234, 179, 8, 0.7);
+}
+
+@keyframes marketPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.market-note {
+  margin-left: auto;
+  color: #5a7ba8;
+}
+
+@media (max-width: 640px) {
+  .market-bar {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+
+  .market-bar.flush {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .market-note {
+    margin-left: 0;
+  }
+}

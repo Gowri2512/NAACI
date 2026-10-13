@@ -5,20 +5,22 @@ import {
   buildServices,
   buildEventLog,
   buildRecoveryHistory,
-  buildStrategyScores,
   buildHealthCards,
   buildLatencySeries,
 } from '../api/resilience';
+import { fetchBandit, buildBanditScores } from '../api/bandit';
 import HUD from '../components/HUD';
 import NeuralCore from '../components/NeuralCore';
 import ThoughtStream from '../components/ThoughtStream';
 import LatencyGraph from '../components/LatencyGraph';
 import StrategyEngine from '../components/StrategyEngine';
 import ServiceHealthPanel from '../components/ServiceHealthPanel';
+import BanditPanel from '../components/BanditPanel';
 import ScrollReveal from '../../../shared/components/ScrollReveal';
 import './ResilienceDashboard.css';
 
-const REFRESH_MS = 5000; // ask the backend for new data every 5 seconds
+const REFRESH_MS = 5000; // events and health: every 5 seconds
+const BANDIT_REFRESH_MS = 10000; // bandit data: every 10 seconds
 
 // Small helper for status messages
 function PanelMessage({ children }) {
@@ -30,10 +32,11 @@ function PanelMessage({ children }) {
 function ResilienceDashboard() {
   const [rawEvents, setRawEvents] = useState([]);
   const [health, setHealth] = useState(null);
+  const [bandit, setBandit] = useState(null);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
 
-  // Fetch once, then every 5 seconds
+  // Events and health: fetch once, then every 5 seconds
   useEffect(() => {
     let cancelled = false;
 
@@ -62,14 +65,36 @@ function ResilienceDashboard() {
     };
   }, []);
 
+  // Bandit data: its own timer, every 10 seconds
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadBandit = async () => {
+      try {
+        const data = await fetchBandit();
+        if (!cancelled) setBandit(data);
+      } catch (err) {
+        // keep showing the last data we got
+      }
+    };
+
+    loadBandit();
+    const interval = setInterval(loadBandit, BANDIT_REFRESH_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
   // Turn the raw API data into the shapes the components expect
   // (service status uses BOTH healing events and monitoring checks)
   const services = useMemo(() => buildServices(rawEvents, health), [rawEvents, health]);
   const eventLog = useMemo(() => buildEventLog(rawEvents), [rawEvents]);
   const recoveryHistory = useMemo(() => buildRecoveryHistory(rawEvents), [rawEvents]);
-  const strategyScores = useMemo(() => buildStrategyScores(rawEvents), [rawEvents]);
   const healthCards = useMemo(() => (health ? buildHealthCards(health) : []), [health]);
   const latencySeries = useMemo(() => (health ? buildLatencySeries(health) : []), [health]);
+  const banditScores = useMemo(() => (bandit ? buildBanditScores(bandit) : []), [bandit]);
 
   const healthRatio = useMemo(() => {
     const healthyCount = services.filter((s) => s.status === 'healthy').length;
@@ -162,11 +187,15 @@ function ResilienceDashboard() {
       </div>
 
       <ScrollReveal delay={250}>
-        {strategyScores.length > 0 ? (
-          <StrategyEngine scores={strategyScores} />
+        {banditScores.length > 0 ? (
+          <StrategyEngine scores={banditScores} />
         ) : (
-          <PanelMessage>No healing data yet.</PanelMessage>
+          <PanelMessage>Waiting for bandit data...</PanelMessage>
         )}
+      </ScrollReveal>
+
+      <ScrollReveal delay={300}>
+        <BanditPanel data={bandit} />
       </ScrollReveal>
     </div>
   );
