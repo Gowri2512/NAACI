@@ -7,6 +7,7 @@ import uvicorn
 import os
 from dotenv import load_dotenv
 from jose import JWTError, jwt
+import time
 
 load_dotenv()
 
@@ -170,12 +171,16 @@ async def get_alerts(user_id: int, user=Depends(verify_token)):
 # ─── Data Routes (Protected — token required) ──────────────────────────────────
 
 @app.get("/data/stocks")
-async def get_stocks(user=Depends(verify_token)):
-    return await forward("GET", f"{DATA_URL}/data/stocks", "Data service")
+async def get_stocks(market: str = "US", user=Depends(verify_token)):
+    return await forward(
+        "GET", f"{DATA_URL}/data/stocks", "Data service", params={"market": market},
+    )
 
-@app.get("/data/stocks/{symbol}")
-async def get_stock_price(symbol: str, user=Depends(verify_token)):
-    return await forward("GET", f"{DATA_URL}/data/stocks/{symbol}", "Data service", timeout=15)
+@app.get("/data/stocks")
+async def get_stocks(market: str = "US", user=Depends(verify_token)):
+    return await forward(
+        "GET", f"{DATA_URL}/data/stocks", "Data service", params={"market": market},
+    )
 
 @app.get("/data/stocks/{symbol}/history")
 async def get_stock_history(symbol: str, user=Depends(verify_token)):
@@ -215,6 +220,50 @@ async def get_health_status(points: int = 60):
         "GET", f"{DATA_URL}/data/resilience/health", "Data service",
         timeout=10, params={"points": points},
     )
+
+# ─── Live chart, summary, and "Break it" ───────────────────────────────────────
+
+@app.get("/data/stocks/{symbol}/ticks")
+async def get_stock_ticks(symbol: str, minutes: int = 400, user=Depends(verify_token)):
+    return await forward(
+        "GET", f"{DATA_URL}/data/stocks/{symbol}/ticks", "Data service",
+        timeout=10, params={"minutes": minutes},
+    )
+
+@app.get("/resilience/summary")
+async def get_resilience_summary():
+    """Headline healing numbers (public, for the dashboard)"""
+    return await forward(
+        "GET", f"{DATA_URL}/data/resilience/summary", "Data service", timeout=10,
+    )
+
+BREAK_COOLDOWN_SECONDS = 45
+_last_break = {"t": 0.0}
+
+@app.post("/resilience/break")
+async def break_a_service():
+    """Crash user-service on purpose so visitors can watch it self-heal.
+    Off by default: only works while BREAK_ENABLED=1 is set on the gateway."""
+    if os.getenv("BREAK_ENABLED", "0") != "1":
+        return JSONResponse(status_code=403, content={"detail": "Break button is disabled"})
+    now = time.time()
+    wait = BREAK_COOLDOWN_SECONDS - (now - _last_break["t"])
+    if wait > 0:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Cooldown active", "retry_after_seconds": int(wait) + 1},
+        )
+    _last_break["t"] = now
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            await client.post(f"{USER_URL}/crash")
+    except Exception:
+        pass  # the process exits mid-request, so an error here is expected
+    return {
+        "status": "crash_sent",
+        "target": "user_service",
+        "next_allowed_in_seconds": BREAK_COOLDOWN_SECONDS,
+    }
 
 # ─── Chaos / Recovery ───────────────────────────────────────────────────────────
 

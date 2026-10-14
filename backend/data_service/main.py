@@ -7,7 +7,7 @@ import httpx
 import uvicorn
 import os
 from dotenv import load_dotenv
-from sqlalchemy import func
+from sqlalchemy import func, text
 from database import get_db, engine
 from models import Base, StockCache, Order, HealingEvent, BanditLog, HealthCheck
 
@@ -27,16 +27,52 @@ app.add_middleware(
 ALPHA_VANTAGE_KEY = os.getenv("ALPHA_VANTAGE_KEY")
 ALPHA_VANTAGE_URL = "https://www.alphavantage.co/query"
 
-# Popular US and Indian stocks available in the app
-AVAILABLE_STOCKS = [
-    # US stocks
+US_STOCKS = [
     "AAPL", "GOOGL", "MSFT", "AMZN", "TSLA",
     "META", "NVDA", "NFLX", "AMD", "INTC",
-
-    # Indian stocks
-    "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK",
-    "SBIN", "BHARTIARTL", "ITC", "LT", "HINDUNILVR"
 ]
+INDIAN_STOCKS = [
+    "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK",
+    "SBIN", "BHARTIARTL", "ITC", "LT", "HINDUNILVR",
+]
+AVAILABLE_STOCKS = US_STOCKS + INDIAN_STOCKS
+
+CURRENCY = {"NSE": "INR", "US": "USD"}
+# Verified October 2026 NSE holidays only; extend this set as needed.
+NSE_HOLIDAYS = {"2026-10-02", "2026-10-20"}
+
+# ─── Market helpers ────────────────────────────────────────────────────────────
+
+def market_for(symbol: str) -> str:
+    return "NSE" if symbol in INDIAN_STOCKS else "US"
+
+
+def _nth_sunday(year: int, month: int, n: int) -> datetime:
+    first = datetime(year, month, 1)
+    first_sunday = first + timedelta(days=(6 - first.weekday()) % 7)
+    return first_sunday + timedelta(weeks=n - 1)
+
+
+def _us_dst_active(utc_now: datetime) -> bool:
+    """US daylight time: second Sunday of March to first Sunday of November."""
+    start = _nth_sunday(utc_now.year, 3, 2).replace(hour=7)   # 2:00 AM EST = 07:00 UTC
+    end = _nth_sunday(utc_now.year, 11, 1).replace(hour=6)    # 2:00 AM EDT = 06:00 UTC
+    return start <= utc_now < end
+
+
+def market_is_open(market: str) -> bool:
+    now = datetime.utcnow()
+    if market == "NSE":
+        local = now + timedelta(hours=5, minutes=30)
+        if local.weekday() >= 5 or local.strftime("%Y-%m-%d") in NSE_HOLIDAYS:
+            return False
+        minutes = local.hour * 60 + local.minute
+        return 9 * 60 + 15 <= minutes < 15 * 60 + 30
+    local = now + timedelta(hours=-4 if _us_dst_active(now) else -5)
+    if local.weekday() >= 5:
+        return False
+    minutes = local.hour * 60 + local.minute
+    return 9 * 60 + 30 <= minutes < 16 * 60
 
 # ─── Request Models ────────────────────────────────────────────────────────────
 
@@ -60,13 +96,23 @@ def health_check():
 # ─── Stock List ────────────────────────────────────────────────────────────────
 
 @app.get("/data/stocks")
-def get_available_stocks():
-    """Returns list of stocks available in the app"""
-    return {"stocks": AVAILABLE_STOCKS}
+def get_available_stocks(market: str = "US"):
+    """Symbols for one market. Default is US, so existing clients are unaffected."""
+    key = market.upper()
+    if key == "IN":
+        key = "NSE"
+    if key not in ("US", "NSE"):
+        raise HTTPException(status_code=400, detail="market must be US or NSE")
+    return {
+        "market": key,
+        "currency": CURRENCY[key],
+        "stocks": INDIAN_STOCKS if key == "NSE" else US_STOCKS,
+        "markets": {"US": US_STOCKS, "NSE": INDIAN_STOCKS},
+    }
 
 # ─── Stock Price ───────────────────────────────────────────────────────────────
 
-STALE_AFTER_SECONDS = 120  # 2 minutes
+STALE_AFTER_SECONDS = 120  # only meaningful while the market is open
 
 
 @app.get("/data/stocks/{symbol}")
@@ -96,17 +142,70 @@ def get_stock_price(symbol: str, db: Session = Depends(get_db)):
         datetime.utcnow() - cached.last_updated.replace(tzinfo=None)
     ).total_seconds()
 
+    market = market_for(symbol)
+    is_open = market_is_open(market)
+
     return {
         "symbol": cached.symbol,
         "company_name": cached.company_name,
+        "market": market,
+        "currency": CURRENCY[market],
+        "market_open": is_open,
         "current_price": cached.current_price,
         "price_change": cached.price_change,
         "price_change_percent": cached.price_change_percent,
         "volume": cached.volume,
         "cached": True,
-        "stale": age > STALE_AFTER_SECONDS,
+        "stale": is_open and age > STALE_AFTER_SECONDS,
         "age_seconds": max(0, int(age)),
         "last_updated": cached.last_updated,
+        "last_updated_utc": cached.last_updated.replace(tzinfo=None).isoformat() + "Z",
+    }
+
+
+# ─── Live chart ticks ──────────────────────────────────────────────────────────
+
+@app.get("/data/stocks/{symbol}/ticks")
+def get_stock_ticks(symbol: str, minutes: int = 400, db: Session = Depends(get_db)):
+    """One price point per minute for the live chart, anchored at the last stored
+    tick so a closed market still shows the most recent session."""
+    symbol = symbol.upper()
+
+    if symbol not in AVAILABLE_STOCKS:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{symbol} is not an available stock",
+        )
+
+    minutes = max(5, min(minutes, 1440))
+    market = market_for(symbol)
+    base = {
+        "symbol": symbol,
+        "market": market,
+        "currency": CURRENCY[market],
+        "market_open": market_is_open(market),
+    }
+
+    last = db.execute(
+        text("SELECT max(ts) FROM price_ticks WHERE symbol = :s"), {"s": symbol}
+    ).scalar()
+    if last is None:
+        return {**base, "points": [], "last_tick": None}
+
+    rows = db.execute(
+        text(
+            "SELECT date_trunc('minute', ts) AS t, "
+            "(array_agg(price ORDER BY ts DESC, id DESC))[1] AS p "
+            "FROM price_ticks WHERE symbol = :s AND ts >= :since "
+            "GROUP BY 1 ORDER BY 1"
+        ),
+        {"s": symbol, "since": last - timedelta(minutes=minutes)},
+    ).fetchall()
+
+    return {
+        **base,
+        "points": [{"t": r[0].isoformat() + "Z", "p": round(float(r[1]), 2)} for r in rows],
+        "last_tick": last.isoformat() + "Z",
     }
 
 
@@ -211,6 +310,47 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
         }
         for e in events
     ]
+
+@app.get("/data/resilience/summary")
+def get_resilience_summary(db: Session = Depends(get_db)):
+    """Headline numbers for the dashboard: total heals, failures, average recovery."""
+    rows = (
+        db.query(
+            HealingEvent.strategy,
+            func.count(HealingEvent.id),
+            func.avg(HealingEvent.recovery_time_seconds),
+        )
+        .filter(HealingEvent.event_type == "heal_success")
+        .group_by(HealingEvent.strategy)
+        .all()
+    )
+    by_strategy = [
+        {
+            "strategy": strategy,
+            "count": int(count),
+            "avg_recovery_seconds": round(float(avg), 1) if avg is not None else None,
+        }
+        for strategy, count, avg in rows
+    ]
+    total = sum(item["count"] for item in by_strategy)
+    failed = (
+        db.query(func.count(HealingEvent.id))
+        .filter(HealingEvent.event_type == "heal_failed")
+        .scalar()
+    ) or 0
+    overall = (
+        db.query(func.avg(HealingEvent.recovery_time_seconds))
+        .filter(HealingEvent.event_type == "heal_success")
+        .scalar()
+    )
+    last = db.query(func.max(HealingEvent.timestamp)).scalar()
+    return {
+        "total_heals": total,
+        "failed_heals": int(failed),
+        "avg_recovery_seconds": round(float(overall), 1) if overall is not None else None,
+        "by_strategy": by_strategy,
+        "last_event": last.isoformat() if last else None,
+    }
 
 @app.get("/data/resilience/bandit")
 def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
