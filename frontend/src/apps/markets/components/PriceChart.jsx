@@ -8,24 +8,26 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
+import { currencySymbol } from '../../../shared/utils/currency';
 import './PriceChart.css';
 
 // The hover box shown when you move the mouse over the chart
-function ChartTooltip({ active, payload, label }) {
+function ChartTooltip({ active, payload, label, symbol }) {
   if (!active || !payload || !payload.length) return null;
   return (
     <div className="chart-tooltip">
       <div className="chart-tooltip-label">{label}</div>
       <div className="chart-tooltip-price">
-        ${Number(payload[0].value).toFixed(2)}
+        {symbol}{Number(payload[0].value).toFixed(2)}
       </div>
     </div>
   );
 }
 
-function PriceChart({ liveData, historyData }) {
+function PriceChart({ liveData, historyData, currency = 'USD' }) {
   const [mode, setMode] = useState('live');
   const data = mode === 'live' ? liveData : historyData;
+  const symbol = currencySymbol(currency);
 
   // Draws a glowing dot on the newest point only
   const renderLastDot = (props) => {
@@ -75,13 +77,13 @@ function PriceChart({ liveData, historyData }) {
               <YAxis
                 stroke="#5a7ba8"
                 fontSize={11}
-                width={64}
+                width={72}
                 tickLine={false}
                 domain={['dataMin - 0.5', 'dataMax + 0.5']}
-                tickFormatter={(v) => `$${Number(v).toFixed(2)}`}
+                tickFormatter={(v) => `${symbol}${Number(v).toFixed(2)}`}
               />
               <Tooltip
-                content={<ChartTooltip />}
+                content={<ChartTooltip symbol={symbol} />}
                 cursor={{ stroke: '#00D9FF', strokeOpacity: 0.4, strokeDasharray: '4 4' }}
               />
               <Line

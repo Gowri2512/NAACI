@@ -31,7 +31,7 @@ function Login() {
     <div className="auth-page">
       <div className="auth-form-wrap">
         <form onSubmit={handleSubmit} className="auth-form glass-card">
-          <h2>Login to NAACI</h2>
+          <h2>Login to Zyphora Trade Market</h2>
 
           {error && <p className="auth-error">{error}</p>}
 

@@ -1,0 +1,48 @@
+.page-link-row {
+  display: flex;
+  margin: 0 32px 14px;
+}
+
+.page-link-row.flush {
+  margin: 16px 0 14px;
+}
+
+.page-link-row.left {
+  justify-content: flex-start;
+}
+
+.page-link-row.right {
+  justify-content: flex-end;
+}
+
+.page-link-btn {
+  display: inline-block;
+  text-decoration: none;
+  color: #00D9FF;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 217, 255, 0.5);
+  background: linear-gradient(90deg, rgba(0, 217, 255, 0.12), rgba(176, 38, 255, 0.12));
+  transition: color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.page-link-btn:hover {
+  color: #ffffff;
+  border-color: #00D9FF;
+  box-shadow: 0 0 14px rgba(0, 217, 255, 0.4);
+}
+
+@media (max-width: 640px) {
+  .page-link-row {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+
+  .page-link-row.flush {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}

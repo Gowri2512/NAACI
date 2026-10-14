@@ -71,7 +71,7 @@ function HUD({ services }) {
             </defs>
           </svg>
 
-          <span className="hud-brand">NAACI</span>
+          <span className="hud-brand">Zyphora Trade Market</span>
         </div>
 
         <div className="hud-divider" />

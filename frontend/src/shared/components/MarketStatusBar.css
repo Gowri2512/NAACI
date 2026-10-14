@@ -42,6 +42,10 @@
   box-shadow: 0 0 8px rgba(234, 179, 8, 0.7);
 }
 
+.market-dot.unknown {
+  background: #5a7ba8;
+}
+
 @keyframes marketPulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }

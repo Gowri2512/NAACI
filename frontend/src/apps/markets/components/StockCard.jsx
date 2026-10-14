@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { LineChart, Line, YAxis, ResponsiveContainer } from 'recharts';
 import { getLogoUrl, getCompanyName } from '../api/companyLogos';
 import { isMarketOpen, getAgeSeconds, formatAge } from '../../../shared/utils/marketStatus';
+import { formatMoney, currencyOf, isNse } from '../../../shared/utils/currency';
 import './StockCard.css';
 
 function StockCard({ stock, history = [], onRetry }) {
@@ -12,6 +13,7 @@ function StockCard({ stock, history = [], onRetry }) {
   const logoUrl = getLogoUrl(stock.symbol);
   const showLogo = logoUrl && !logoFailed;
   const companyName = getCompanyName(stock.symbol, stock.company_name);
+  const nse = isNse(stock);
 
   const logo = showLogo ? (
     <img
@@ -40,11 +42,11 @@ function StockCard({ stock, history = [], onRetry }) {
           <div className="stock-card-header">
             <div className="stock-id">
               {logo}
-              <span className="stock-symbol">{stock.symbol}</span>
+              <span className="stock-symbol" title={stock.symbol}>{stock.symbol}</span>
             </div>
             <span className="stock-change offline">{isLoading ? 'LOADING' : 'OFFLINE'}</span>
           </div>
-          <p className="stock-name">{companyName}</p>
+          <p className="stock-name" title={companyName}>{companyName}</p>
           <div className="stock-bottom">
             <p className="stock-unavailable-text">
               {isLoading ? 'Price not loaded yet' : 'Data unavailable'}
@@ -65,10 +67,15 @@ function StockCard({ stock, history = [], onRetry }) {
 
   // ---------- Normal card ----------
   const isPositive = stock.price_change_percent >= 0;
+  const currency = currencyOf(stock);
+  const percent = Math.abs(stock.price_change_percent).toFixed(2);
 
-  // A price older than 45 minutes is normal while the market is closed,
+  // US: a price older than 45 minutes is normal while the market is closed,
   // so DELAYED is only shown while the market is open.
-  const showDelayed = Boolean(stock.stale) && isMarketOpen();
+  // NSE: the backend tells us whether the market is open (market_open).
+  const showDelayed =
+    Boolean(stock.stale) && (nse ? stock.market_open !== false : isMarketOpen());
+  const delayedLabel = nse ? 'FEED DELAYED' : 'DELAYED';
   const age = formatAge(getAgeSeconds(stock));
 
   // Work out the up/down range of the mini-graph, with a little padding
@@ -83,21 +90,26 @@ function StockCard({ stock, history = [], onRetry }) {
         <div className="stock-card-header">
           <div className="stock-id">
             {logo}
-            <span className="stock-symbol">{stock.symbol}</span>
+            <span className="stock-symbol" title={stock.symbol}>{stock.symbol}</span>
           </div>
-          <span className={`stock-change ${isPositive ? 'positive' : 'negative'}`}>
-            {isPositive ? '+' : ''}{stock.price_change_percent.toFixed(2)}%
+          <span
+            className={`stock-change ${isPositive ? 'positive' : 'negative'}`}
+            aria-label={`${isPositive ? 'Up' : 'Down'} ${percent} percent`}
+          >
+            {isPositive ? '▲ +' : '▼ -'}{percent}%
           </span>
         </div>
 
-        <p className="stock-name">{companyName}</p>
+        <p className="stock-name" title={companyName}>{companyName}</p>
 
         <div className="stock-bottom">
           <div className="stock-price-block">
-            <p className="stock-price">${stock.current_price.toFixed(2)}</p>
-            {showDelayed && <span className="stale-badge">DELAYED</span>}
+            <p className="stock-price">{formatMoney(stock.current_price, currency)}</p>
+            {showDelayed && <span className="stale-badge">{delayedLabel}</span>}
             {age && (
-              <span style={{ fontSize: '11px', color: '#5a7ba8' }}>Updated {age}</span>
+              <span style={{ fontSize: '11px', color: '#5a7ba8', whiteSpace: 'nowrap' }}>
+                Updated {age}
+              </span>
             )}
           </div>
 

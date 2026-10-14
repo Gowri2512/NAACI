@@ -1,3 +1,5 @@
+import threading
+
 from sqlalchemy import create_engine, Column, Integer, String, Numeric, DateTime
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -97,3 +99,31 @@ def log_bandit_event(action, strategy, score, uses, confidence_bonus=None,
         db.rollback()
     finally:
         db.close()
+
+class HealthCheck(Base):
+    __tablename__ = "health_checks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    timestamp = Column(DateTime(timezone=True), server_default=func.now())
+    service_name = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    latency_ms = Column(Numeric, nullable=True)
+
+
+def log_health_check(service_name, status, latency_ms=None):
+    """
+    Writes one monitor reading to Neon on a background thread, so a slow or
+    failing database can never delay the monitoring loop. Never raises.
+    """
+    def _write():
+        db = SessionLocal()
+        try:
+            db.add(HealthCheck(service_name=service_name, status=status, latency_ms=latency_ms))
+            db.commit()
+        except Exception as e:
+            print(f"[events_db] Failed to log health check: {e}")
+            db.rollback()
+        finally:
+            db.close()
+
+    threading.Thread(target=_write, daemon=True).start()

@@ -20,6 +20,7 @@ import BanditPanel from '../components/BanditPanel';
 import SummaryPanel from '../components/SummaryPanel';
 import ChaosPanel from '../components/ChaosPanel';
 import ScrollReveal from '../../../shared/components/ScrollReveal';
+import PageLink from '../../../shared/components/PageLink';
 import './ResilienceDashboard.css';
 
 const REFRESH_MS = 5000; // events and health: every 5 seconds
@@ -137,6 +138,7 @@ function ResilienceDashboard() {
   if (loading) {
     return (
       <div className="resilience-page">
+        <PageLink to="/dashboard" align="left" flush>← Go to Dashboard</PageLink>
         <PanelMessage>Connecting to the resilience feed...</PanelMessage>
       </div>
     );
@@ -145,6 +147,7 @@ function ResilienceDashboard() {
   if (offline && rawEvents.length === 0) {
     return (
       <div className="resilience-page">
+        <PageLink to="/dashboard" align="left" flush>← Go to Dashboard</PageLink>
         <PanelMessage>Could not reach the resilience feed. Retrying every 5 seconds...</PanelMessage>
       </div>
     );
@@ -156,6 +159,8 @@ function ResilienceDashboard() {
         className="system-aura"
         style={{ background: `radial-gradient(circle at 50% 0%, ${auraColor}22, transparent 60%)` }}
       />
+
+      <PageLink to="/dashboard" align="left" flush>← Go to Dashboard</PageLink>
 
       {offline && (
         <PanelMessage>Live feed unreachable. Showing the last data received.</PanelMessage>

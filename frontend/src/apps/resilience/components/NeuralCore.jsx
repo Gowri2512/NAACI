@@ -89,7 +89,7 @@ function NeuralCore({ services }) {
                 </defs>
                 <path d="M20 6 L32 32 L24 32 L20 20 L16 32 L8 32 Z" fill="url(#emblemGrad)" />
               </svg>
-              <span className="nc-emblem-text">NAACI</span>
+              
             </div>
             <div className="nc-emblem-beam"></div>
           </div>

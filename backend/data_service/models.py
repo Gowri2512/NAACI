@@ -26,6 +26,14 @@ class BanditLog(Base):
     recovery_time_seconds = Column(Numeric, nullable=True)
     service_name = Column(String, nullable=True)
 
+class HealthCheck(Base):
+    __tablename__ = "health_checks"
+    id = Column(Integer, primary_key=True, index=True)
+    timestamp = Column(DateTime(timezone=True), server_default=func.now())
+    service_name = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    latency_ms = Column(Numeric, nullable=True)
+
 class StockCache(Base):
     """
     Stores recently fetched stock prices.

@@ -6,11 +6,10 @@ from datetime import datetime, timedelta
 import httpx
 import uvicorn
 import os
-import os
 from dotenv import load_dotenv
+from sqlalchemy import func, text
 from database import get_db, engine
-from sqlalchemy import func
-from models import Base, StockCache, Order, HealingEvent, BanditLog
+from models import Base, StockCache, Order, HealingEvent, BanditLog, HealthCheck
 
 load_dotenv()
 
@@ -28,11 +27,52 @@ app.add_middleware(
 ALPHA_VANTAGE_KEY = os.getenv("ALPHA_VANTAGE_KEY")
 ALPHA_VANTAGE_URL = "https://www.alphavantage.co/query"
 
-# Popular stocks available in the app
-AVAILABLE_STOCKS = [
+US_STOCKS = [
     "AAPL", "GOOGL", "MSFT", "AMZN", "TSLA",
-    "META", "NVDA", "NFLX", "AMD", "INTC"
+    "META", "NVDA", "NFLX", "AMD", "INTC",
 ]
+INDIAN_STOCKS = [
+    "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK",
+    "SBIN", "BHARTIARTL", "ITC", "LT", "HINDUNILVR",
+]
+AVAILABLE_STOCKS = US_STOCKS + INDIAN_STOCKS
+
+CURRENCY = {"NSE": "INR", "US": "USD"}
+# Verified October 2026 NSE holidays only; extend this set as needed.
+NSE_HOLIDAYS = {"2026-10-02", "2026-10-20"}
+
+# ─── Market helpers ────────────────────────────────────────────────────────────
+
+def market_for(symbol: str) -> str:
+    return "NSE" if symbol in INDIAN_STOCKS else "US"
+
+
+def _nth_sunday(year: int, month: int, n: int) -> datetime:
+    first = datetime(year, month, 1)
+    first_sunday = first + timedelta(days=(6 - first.weekday()) % 7)
+    return first_sunday + timedelta(weeks=n - 1)
+
+
+def _us_dst_active(utc_now: datetime) -> bool:
+    """US daylight time: second Sunday of March to first Sunday of November."""
+    start = _nth_sunday(utc_now.year, 3, 2).replace(hour=7)   # 2:00 AM EST = 07:00 UTC
+    end = _nth_sunday(utc_now.year, 11, 1).replace(hour=6)    # 2:00 AM EDT = 06:00 UTC
+    return start <= utc_now < end
+
+
+def market_is_open(market: str) -> bool:
+    now = datetime.utcnow()
+    if market == "NSE":
+        local = now + timedelta(hours=5, minutes=30)
+        if local.weekday() >= 5 or local.strftime("%Y-%m-%d") in NSE_HOLIDAYS:
+            return False
+        minutes = local.hour * 60 + local.minute
+        return 9 * 60 + 15 <= minutes < 15 * 60 + 30
+    local = now + timedelta(hours=-4 if _us_dst_active(now) else -5)
+    if local.weekday() >= 5:
+        return False
+    minutes = local.hour * 60 + local.minute
+    return 9 * 60 + 30 <= minutes < 16 * 60
 
 # ─── Request Models ────────────────────────────────────────────────────────────
 
@@ -56,98 +96,118 @@ def health_check():
 # ─── Stock List ────────────────────────────────────────────────────────────────
 
 @app.get("/data/stocks")
-def get_available_stocks():
-    """Returns list of stocks available in the app"""
-    return {"stocks": AVAILABLE_STOCKS}
+def get_available_stocks(market: str = "US"):
+    """Symbols for one market. Default is US, so existing clients are unaffected."""
+    key = market.upper()
+    if key == "IN":
+        key = "NSE"
+    if key not in ("US", "NSE"):
+        raise HTTPException(status_code=400, detail="market must be US or NSE")
+    return {
+        "market": key,
+        "currency": CURRENCY[key],
+        "stocks": INDIAN_STOCKS if key == "NSE" else US_STOCKS,
+        "markets": {"US": US_STOCKS, "NSE": INDIAN_STOCKS},
+    }
 
 # ─── Stock Price ───────────────────────────────────────────────────────────────
 
+STALE_AFTER_SECONDS = 120  # only meaningful while the market is open
+
+
 @app.get("/data/stocks/{symbol}")
 def get_stock_price(symbol: str, db: Session = Depends(get_db)):
-    """
-    Gets current stock price.
-    First checks cache — if data is fresh (under 5 mins) returns cached.
-    If stale or not cached — fetches from Alpha Vantage API.
-    """
+    """Read stock prices from Neon only; never call an external quote API."""
     symbol = symbol.upper()
 
-    # Check cache first
-    cached = db.query(StockCache).filter(
-        StockCache.symbol == symbol
-    ).first()
+    if symbol not in AVAILABLE_STOCKS:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{symbol} is not an available stock",
+        )
 
-    if cached:
-        # Check if cache is still fresh (under 5 minutes)
-        cache_age = datetime.utcnow() - cached.last_updated.replace(tzinfo=None)
-        if cache_age < timedelta(minutes=5):
-            return {
-                "symbol": cached.symbol,
-                "company_name": cached.company_name,
-                "current_price": cached.current_price,
-                "price_change": cached.price_change,
-                "price_change_percent": cached.price_change_percent,
-                "volume": cached.volume,
-                "cached": True,
-                "last_updated": cached.last_updated
-            }
+    cached = (
+        db.query(StockCache)
+        .filter(StockCache.symbol == symbol)
+        .first()
+    )
 
-    # Fetch fresh data from Alpha Vantage
-    try:
-        response = httpx.get(ALPHA_VANTAGE_URL, params={
-            "function": "GLOBAL_QUOTE",
-            "symbol": symbol,
-            "apikey": ALPHA_VANTAGE_KEY
-        }, timeout=10)
+    if not cached:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Price for {symbol} isn't available yet",
+        )
 
-        data = response.json()
-        quote = data.get("Global Quote", {})
+    age = (
+        datetime.utcnow() - cached.last_updated.replace(tzinfo=None)
+    ).total_seconds()
 
-        if not quote:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Stock {symbol} not found or API limit reached"
-            )
+    market = market_for(symbol)
+    is_open = market_is_open(market)
 
-        current_price = float(quote.get("05. price", 0))
-        price_change = float(quote.get("09. change", 0))
-        change_percent = quote.get("10. change percent", "0%").replace("%", "")
-        volume = quote.get("06. volume", "0")
+    return {
+        "symbol": cached.symbol,
+        "company_name": cached.company_name,
+        "market": market,
+        "currency": CURRENCY[market],
+        "market_open": is_open,
+        "current_price": cached.current_price,
+        "price_change": cached.price_change,
+        "price_change_percent": cached.price_change_percent,
+        "volume": cached.volume,
+        "cached": True,
+        "stale": is_open and age > STALE_AFTER_SECONDS,
+        "age_seconds": max(0, int(age)),
+        "last_updated": cached.last_updated,
+        "last_updated_utc": cached.last_updated.replace(tzinfo=None).isoformat() + "Z",
+    }
 
-        # Update or create cache
-        if cached:
-            cached.current_price = current_price
-            cached.price_change = price_change
-            cached.price_change_percent = float(change_percent)
-            cached.volume = volume
-            cached.last_updated = datetime.utcnow()
-        else:
-            new_cache = StockCache(
-                symbol=symbol,
-                company_name=symbol,
-                current_price=current_price,
-                price_change=price_change,
-                price_change_percent=float(change_percent),
-                volume=volume,
-                last_updated=datetime.utcnow()
-            )
-            db.add(new_cache)
 
-        db.commit()
+# ─── Live chart ticks ──────────────────────────────────────────────────────────
 
-        return {
-            "symbol": symbol,
-            "current_price": current_price,
-            "price_change": price_change,
-            "price_change_percent": float(change_percent),
-            "volume": volume,
-            "cached": False,
-            "last_updated": datetime.utcnow()
-        }
+@app.get("/data/stocks/{symbol}/ticks")
+def get_stock_ticks(symbol: str, minutes: int = 400, db: Session = Depends(get_db)):
+    """One price point per minute for the live chart, anchored at the last stored
+    tick so a closed market still shows the most recent session."""
+    symbol = symbol.upper()
 
-    except httpx.TimeoutException:
-        raise HTTPException(status_code=504, detail="Stock API timeout")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    if symbol not in AVAILABLE_STOCKS:
+        raise HTTPException(
+            status_code=404,
+            detail=f"{symbol} is not an available stock",
+        )
+
+    minutes = max(5, min(minutes, 1440))
+    market = market_for(symbol)
+    base = {
+        "symbol": symbol,
+        "market": market,
+        "currency": CURRENCY[market],
+        "market_open": market_is_open(market),
+    }
+
+    last = db.execute(
+        text("SELECT max(ts) FROM price_ticks WHERE symbol = :s"), {"s": symbol}
+    ).scalar()
+    if last is None:
+        return {**base, "points": [], "last_tick": None}
+
+    rows = db.execute(
+        text(
+            "SELECT date_trunc('minute', ts) AS t, "
+            "(array_agg(price ORDER BY ts DESC, id DESC))[1] AS p "
+            "FROM price_ticks WHERE symbol = :s AND ts >= :since "
+            "GROUP BY 1 ORDER BY 1"
+        ),
+        {"s": symbol, "since": last - timedelta(minutes=minutes)},
+    ).fetchall()
+
+    return {
+        **base,
+        "points": [{"t": r[0].isoformat() + "Z", "p": round(float(r[1]), 2)} for r in rows],
+        "last_tick": last.isoformat() + "Z",
+    }
+
 
 # ─── Stock History ─────────────────────────────────────────────────────────────
 
@@ -251,6 +311,47 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
         for e in events
     ]
 
+@app.get("/data/resilience/summary")
+def get_resilience_summary(db: Session = Depends(get_db)):
+    """Headline numbers for the dashboard: total heals, failures, average recovery."""
+    rows = (
+        db.query(
+            HealingEvent.strategy,
+            func.count(HealingEvent.id),
+            func.avg(HealingEvent.recovery_time_seconds),
+        )
+        .filter(HealingEvent.event_type == "heal_success")
+        .group_by(HealingEvent.strategy)
+        .all()
+    )
+    by_strategy = [
+        {
+            "strategy": strategy,
+            "count": int(count),
+            "avg_recovery_seconds": round(float(avg), 1) if avg is not None else None,
+        }
+        for strategy, count, avg in rows
+    ]
+    total = sum(item["count"] for item in by_strategy)
+    failed = (
+        db.query(func.count(HealingEvent.id))
+        .filter(HealingEvent.event_type == "heal_failed")
+        .scalar()
+    ) or 0
+    overall = (
+        db.query(func.avg(HealingEvent.recovery_time_seconds))
+        .filter(HealingEvent.event_type == "heal_success")
+        .scalar()
+    )
+    last = db.query(func.max(HealingEvent.timestamp)).scalar()
+    return {
+        "total_heals": total,
+        "failed_heals": int(failed),
+        "avg_recovery_seconds": round(float(overall), 1) if overall is not None else None,
+        "by_strategy": by_strategy,
+        "last_event": last.isoformat() if last else None,
+    }
+
 @app.get("/data/resilience/bandit")
 def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
     """Bandit reasoning for the dashboard: current confidence per strategy,
@@ -323,8 +424,42 @@ def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
 
     return {"strategies": summary, "history": history, "drift_events": drift_events}
 
-# Global crash flag
-is_crashed = False
+@app.get("/data/resilience/health")
+def get_health_status(points: int = 60, db: Session = Depends(get_db)):
+    """Latest status per service plus recent latency history, for the Phase 2 dashboard panel."""
+    points = min(points, 200)
+    services = []
+    history = {}
+    for name in ["auth_service", "user_service", "data_service", "api_gateway"]:
+        rows = (
+            db.query(HealthCheck)
+            .filter(HealthCheck.service_name == name)
+            .order_by(HealthCheck.timestamp.desc())
+            .limit(points)
+            .all()
+        )
+        rows.reverse()  # oldest first, ready for charting
+        history[name] = [
+            {
+                "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+                "status": r.status,
+                "latency_ms": float(r.latency_ms) if r.latency_ms is not None else None,
+            }
+            for r in rows
+        ]
+        if rows:
+            last = rows[-1]
+            services.append({
+                "service_name": name,
+                "status": last.status,
+                "latency_ms": float(last.latency_ms) if last.latency_ms is not None else None,
+                "timestamp": last.timestamp.isoformat() if last.timestamp else None,
+            })
+        else:
+            services.append({"service_name": name, "status": "unknown", "latency_ms": None, "timestamp": None})
+    return {"services": services, "history": history}
+
+# ─── Chaos / Recovery ───────────────────────────────────────────────────────────
 
 @app.api_route("/crash", methods=["GET", "POST"])
 def crash_service():
@@ -334,11 +469,6 @@ def crash_service():
 @app.api_route("/recover", methods=["GET", "POST"])
 def recover_service():
     return {"status": "service recovered"}
-
-# Modify health check to respect crash flag
-@app.get("/health")
-def health_check():
-    return {"status": "healthy", "service": "data_service", "version": "2.0-real"}
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8003)

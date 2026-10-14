@@ -1,6 +1,7 @@
 .stock-card-wrap {
   text-decoration: none;
   display: flex;
+  min-width: 0;
   padding: 2px;
   border-radius: 4px;
   background: linear-gradient(135deg, rgba(0,217,255,0.5), rgba(139,44,255,0.3));
@@ -15,6 +16,7 @@ a.stock-card-wrap:hover {
 
 .stock-card {
   flex: 1;
+  min-width: 0;
   background: linear-gradient(135deg, #0a0f24, #0d0a26);
   clip-path: polygon(0 11px, 11px 0, 100% 0, 100% calc(100% - 11px), calc(100% - 11px) 100%, 0 100%);
   padding: 16px 18px;
@@ -25,17 +27,20 @@ a.stock-card-wrap:hover {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
 }
 
 .stock-id {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .stock-logo {
   width: 26px;
   height: 26px;
+  flex-shrink: 0;
   padding: 3px;
   border-radius: 7px;
   object-fit: contain;
@@ -46,6 +51,7 @@ a.stock-card-wrap:hover {
 .stock-logo-fallback {
   width: 26px;
   height: 26px;
+  flex-shrink: 0;
   border-radius: 7px;
   display: flex;
   align-items: center;
@@ -61,9 +67,15 @@ a.stock-card-wrap:hover {
   font-weight: 700;
   font-size: 15px;
   letter-spacing: 0.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stock-change {
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 700;
   padding: 3px 9px;
@@ -93,6 +105,9 @@ a.stock-card-wrap:hover {
   font-size: 13px;
   margin: 8px 0 6px 0;
   min-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Bottom row: price on the left, mini-graph on the right */
@@ -107,6 +122,7 @@ a.stock-card-wrap:hover {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  flex-shrink: 0;
   gap: 4px;
 }
 
@@ -115,10 +131,12 @@ a.stock-card-wrap:hover {
   font-weight: 700;
   margin: 0;
   color: #ffffff;
+  white-space: nowrap;
 }
 
 /* Yellow tag shown when the price is old */
 .stale-badge {
+  white-space: nowrap;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.6px;
@@ -150,6 +168,9 @@ a.stock-card-wrap:hover {
 .stock-spark-empty {
   font-size: 11px;
   color: #5a7ba8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---------- Placeholder card (symbol failed to load) ---------- */

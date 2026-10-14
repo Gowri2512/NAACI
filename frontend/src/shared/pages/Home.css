@@ -4,68 +4,211 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 20px;
+  padding: 56px 24px;
   text-align: center;
 }
 
-.home-hero h1 {
-  font-size: 42px;
-  margin: 0 0 12px 0;
-  letter-spacing: 1px;
+.home-hero {
+  animation: homeFadeUp 0.7s ease-out both;
 }
 
-.home-tagline {
-  color: var(--text-secondary);
-  font-size: 15px;
-  max-width: 480px;
+.home-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: #00D9FF;
+  border: 1px solid rgba(0, 217, 255, 0.4);
+  background: rgba(0, 217, 255, 0.08);
+  padding: 5px 14px;
+  border-radius: 20px;
+  margin-bottom: 20px;
+}
+
+.home-title {
+  display: inline-block;
+  margin: 0 0 14px 0;
+  font-size: clamp(36px, 6vw, 64px);
+  line-height: 1.1;
+  background: linear-gradient(90deg, #00D9FF, #8B2CFF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 18px rgba(0, 217, 255, 0.25));
+}
+
+.home-subtitle {
   margin: 0 auto 40px auto;
+  max-width: 620px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: #8fa8cc;
 }
 
 .home-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 28px;
+  width: 100%;
+  max-width: 860px;
+  text-align: left;
+}
+
+/* The glow is on the OUTSIDE link, because clip-path would cut off a shadow on the frame itself */
+.home-card-link {
   display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
-  justify-content: center;
+  text-decoration: none;
+  color: inherit;
+  filter: drop-shadow(0 0 14px rgba(0, 217, 255, 0.25));
+  transition: transform 0.25s ease, filter 0.25s ease;
+  animation: homeFadeUp 0.7s ease-out both;
+}
+
+.home-card-link.resilience {
+  filter: drop-shadow(0 0 14px rgba(34, 197, 94, 0.25));
+  animation-delay: 0.15s;
+}
+
+.home-card-link:hover {
+  transform: translateY(-6px);
+  filter: drop-shadow(0 0 22px rgba(0, 217, 255, 0.5));
+}
+
+.home-card-link.resilience:hover {
+  filter: drop-shadow(0 0 22px rgba(34, 197, 94, 0.5));
+}
+
+/* Glowing gradient frame with cut corners */
+.home-card-wrap {
+  flex: 1;
+  display: flex;
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #00D9FF, #8B2CFF, #B026FF);
+  clip-path: polygon(0 20px, 20px 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%);
+}
+
+.home-card-link.resilience .home-card-wrap {
+  background: linear-gradient(135deg, #22c55e, #00D9FF, #B026FF);
 }
 
 .home-card {
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  padding: 28px;
-  width: 260px;
-  text-decoration: none;
-  color: var(--text-primary);
-  text-align: left;
-  transition: border-color 0.2s ease, transform 0.2s ease;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(0 19px, 19px 0, 100% 0, 100% calc(100% - 19px), calc(100% - 19px) 100%, 0 100%);
+  padding: 28px 28px 26px 28px;
 }
 
-.home-card:hover {
-  border-color: var(--accent-blue);
-  transform: translateY(-4px);
+.home-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #00D9FF;
+  border: 2px solid rgba(0, 217, 255, 0.6);
+  background: rgba(0, 217, 255, 0.08);
+  box-shadow: 0 0 16px rgba(0, 217, 255, 0.35);
+  margin-bottom: 18px;
 }
 
-.home-card h2 {
-  margin: 0 0 10px 0;
-  font-size: 18px;
+.home-icon svg {
+  width: 26px;
+  height: 26px;
 }
 
-.home-card p {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
+.home-card-link.resilience .home-icon {
+  color: #22c55e;
+  border-color: rgba(34, 197, 94, 0.6);
+  background: rgba(34, 197, 94, 0.08);
+  box-shadow: 0 0 16px rgba(34, 197, 94, 0.35);
+}
+
+.home-card-title {
+  display: inline-block;
+  align-self: flex-start;
+  margin: 0 0 8px 0;
+  font-size: 24px;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.home-card-link.resilience .home-card-title {
+  background: linear-gradient(90deg, #22c55e, #00D9FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.home-card-text {
   margin: 0 0 16px 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #8fa8cc;
+}
+
+.home-points {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 24px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-points li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 14px;
+  color: #E8F4FF;
+}
+
+.home-points li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #00D9FF;
+  box-shadow: 0 0 8px #00D9FF;
+}
+
+.home-card-link.resilience .home-points li::before {
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
 }
 
 .home-card-cta {
-  color: var(--accent-blue);
-  font-size: 13px;
-  font-weight: 600;
+  margin-top: auto;
+  align-self: flex-start;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 10px 22px;
+  border-radius: 8px;
+  box-shadow: 0 0 20px rgba(0, 217, 255, 0.4);
 }
 
-@media (max-width: 640px) {
-  .home-cards {
-    flex-direction: column;
-    align-items: center;
+.home-card-link.resilience .home-card-cta {
+  background: linear-gradient(90deg, #22c55e, #00D9FF);
+  color: #05070f;
+  box-shadow: 0 0 20px rgba(34, 197, 94, 0.4);
+}
+
+@keyframes homeFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }

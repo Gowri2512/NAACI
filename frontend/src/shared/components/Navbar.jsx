@@ -24,7 +24,7 @@ function Navbar() {
               </linearGradient>
             </defs>
           </svg>
-          <span className="navbar-brand-text">NAACI Markets</span>
+          <span className="navbar-brand-text">Zyphora Trade Market</span>
         </div>
 
         <div className="navbar-links">

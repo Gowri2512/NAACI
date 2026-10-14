@@ -6,6 +6,7 @@ import docker
 from datetime import datetime
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from database.events_db import log_health_check
 from healing.healer import heal_service
 from evolution.bandit import select_strategy, update_score
 
@@ -28,6 +29,8 @@ LOG_FILE = os.path.join(
 service_status = {name: "unknown" for name in SERVICES}
 last_healed = {name: 0 for name in SERVICES}
 HEAL_COOLDOWN = 15
+HEALTH_LOG_INTERVAL = 30  # seconds between routine health-check rows per service
+last_health_logged = {name: 0 for name in SERVICES}
 
 FAILURE_STATES = ["crashed", "unreachable", "timeout", "error", "unhealthy"]
 
@@ -68,6 +71,11 @@ def monitor_loop():
             result = check_service(name, url)
             current_status = result["status"]
             previous_status = service_status[name]
+            # Log to Neon on any status change, otherwise at most once per HEALTH_LOG_INTERVAL
+            now = time.time()
+            if current_status != previous_status or now - last_health_logged[name] >= HEALTH_LOG_INTERVAL:
+                log_health_check(name, current_status, result["latency_ms"])
+                last_health_logged[name] = now
 
             if current_status in FAILURE_STATES:
                 if current_status != previous_status:
