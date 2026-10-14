@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { getStockDetail, getStockHistory } from '../api/stocks';
 import { getWatchlist, addToWatchlist, removeFromWatchlist } from '../api/watchlist';
 import PriceChart from '../components/PriceChart';
+import TradePanel from '../components/TradePanel';
 import MarketStatusBar from '../../../shared/components/MarketStatusBar';
 import { isMarketOpen, getAgeSeconds, formatAge } from '../../../shared/utils/marketStatus';
 import './StockDetail.css';
@@ -144,6 +145,8 @@ function StockDetail() {
       </button>
 
       <PriceChart liveData={liveData} historyData={historyData} />
+
+      <TradePanel symbol={stock.symbol} price={stock.current_price} />
     </div>
   );
 }

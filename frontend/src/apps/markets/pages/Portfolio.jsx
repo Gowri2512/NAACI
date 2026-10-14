@@ -1,20 +1,30 @@
 import { useState, useEffect, useMemo } from 'react';
-import { getStockDetail, getStockSymbols } from '../api/stocks';
+import { Link } from 'react-router-dom';
+import { getStockDetail } from '../api/stocks';
 import { getLogoUrl, getCompanyName } from '../api/companyLogos';
-import { getHoldings, addHolding, removeHolding } from '../api/portfolio';
+import {
+  getAccount,
+  getTrades,
+  resetPracticeAccount,
+  START_CASH,
+  USE_BACKEND,
+} from '../api/trading';
 import Navbar from '../../../shared/components/Navbar';
 import MarketStatusBar from '../../../shared/components/MarketStatusBar';
 import { isMarketOpen } from '../../../shared/utils/marketStatus';
 import './Portfolio.css';
 
-// Used until (or if) the backend's symbol list loads
-const DEFAULT_SYMBOLS = ['AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA', 'META', 'NVDA', 'NFLX', 'AMD', 'INTC'];
 const REFRESH_MS = 30000; // refresh prices every 30 seconds
+const HISTORY_ROWS = 20; // show the 20 newest trades
 
-// "-$1159.60" and "+$614.05" (sign first, then the dollar sign)
-const signedMoney = (n) => `${n >= 0 ? '+' : '-'}$${Math.abs(n).toFixed(2)}`;
+// $1,234.50
+const money = (n) =>
+  `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// Small logo for each table row, with a letter badge if the image fails
+// "-$1,159.60" and "+$614.05" (sign first, then the dollar sign)
+const signedMoney = (n) => `${n >= 0 ? '+' : '-'}${money(Math.abs(n))}`;
+
+// Small logo, with a letter badge if the image fails
 function HoldingLogo({ symbol }) {
   const [failed, setFailed] = useState(false);
   const url = getLogoUrl(symbol);
@@ -33,42 +43,48 @@ function HoldingLogo({ symbol }) {
 }
 
 function Portfolio() {
-  const [holdingsData, setHoldingsData] = useState(() => getHoldings());
-  const [symbols, setSymbols] = useState(DEFAULT_SYMBOLS);
-  const [formSymbol, setFormSymbol] = useState(DEFAULT_SYMBOLS[0]);
-  const [quantity, setQuantity] = useState('');
-  const [buyPrice, setBuyPrice] = useState('');
-
-  // Live prices, kept as an object: { AAPL: { price, name, stale }, ... }
-  const [prices, setPrices] = useState({});
+  const [account, setAccount] = useState(null); // { cash, holdings }
+  const [trades, setTrades] = useState([]);
+  const [prices, setPrices] = useState({}); // { AAPL: { price, name, stale }, ... }
+  const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
 
-  // Try to load the real symbol list; keep the default list if it fails
+  // Load the account and the trade history once, when the page opens
   useEffect(() => {
     let cancelled = false;
-    getStockSymbols()
-      .then((list) => {
-        if (!cancelled && Array.isArray(list) && list.length > 0) setSymbols(list);
-      })
-      .catch(() => {});
+
+    const load = async () => {
+      try {
+        const [accountData, history] = await Promise.all([getAccount(), getTrades()]);
+        if (cancelled) return;
+        setAccount(accountData);
+        setTrades(history);
+      } catch (err) {
+        if (!cancelled) setLoadError(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    load();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Every stock we need a live price for: your holdings + the one in the form.
-  // Joined into one string so the effect below only re-runs when the LIST changes.
-  const watchedKey = useMemo(
-    () =>
-      [...new Set([...holdingsData.map((h) => h.symbol), formSymbol])]
-        .sort()
-        .join(','),
-    [holdingsData, formSymbol]
+  // The stocks we own, joined into one string so the price effect below
+  // only restarts when the LIST changes
+  const symbolsKey = useMemo(
+    () => (account ? account.holdings.map((h) => h.symbol).sort().join(',') : ''),
+    [account]
   );
 
+  // Live prices for the stocks we own: now, then every 30 seconds
   useEffect(() => {
+    if (!symbolsKey) return;
+
     let cancelled = false;
-    const list = watchedKey.split(',');
+    const list = symbolsKey.split(',');
 
     const loadPrices = async () => {
       const results = await Promise.allSettled(list.map((s) => getStockDetail(s)));
@@ -95,7 +111,6 @@ function Portfolio() {
         });
         return next;
       });
-      setLoading(false);
     };
 
     loadPrices();
@@ -105,25 +120,23 @@ function Portfolio() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [watchedKey]);
+  }, [symbolsKey]);
 
-  const handleAdd = (e) => {
-    e.preventDefault();
-    const qty = parseFloat(quantity);
-    const price = parseFloat(buyPrice);
-    if (!(qty > 0) || !(price > 0)) return;
+  // Practice mode only: start over with $100,000
+  const handleReset = async () => {
+    const sure = window.confirm(
+      'Reset the practice account to $100,000? All holdings and trades will be cleared.'
+    );
+    if (!sure) return;
 
-    setHoldingsData(addHolding(formSymbol, qty, price));
-    setQuantity('');
-    setBuyPrice('');
-  };
-
-  const handleRemove = (symbol) => setHoldingsData(removeHolding(symbol));
-
-  // Fills the buy price box with today's live price
-  const useCurrentPrice = () => {
-    const live = prices[formSymbol];
-    if (live) setBuyPrice(live.price.toFixed(2));
+    resetPracticeAccount();
+    try {
+      setAccount(await getAccount());
+      setTrades(await getTrades());
+      setPrices({});
+    } catch (err) {
+      setLoadError(err.message);
+    }
   };
 
   // A price older than 45 minutes is normal while the market is closed,
@@ -131,7 +144,7 @@ function Portfolio() {
   const marketOpen = isMarketOpen();
 
   // Working out each row (not stored, recalculated on every render)
-  const holdings = holdingsData.map((holding) => {
+  const holdings = (account ? account.holdings : []).map((holding) => {
     const live = prices[holding.symbol];
     const investedValue = holding.avgBuyPrice * holding.quantity;
     const name = getCompanyName(holding.symbol, live ? live.name : undefined);
@@ -157,22 +170,33 @@ function Portfolio() {
     };
   });
 
-  // Totals only count holdings that have a price
   const priced = holdings.filter((h) => !h.unavailable);
   const missingCount = holdings.length - priced.length;
-  const totalValue = priced.reduce((sum, h) => sum + h.currentValue, 0);
-  const totalInvested = priced.reduce((sum, h) => sum + h.investedValue, 0);
-  const totalProfitLoss = totalValue - totalInvested;
-  const formLive = prices[formSymbol];
+  const holdingsValue = priced.reduce((sum, h) => sum + h.currentValue, 0);
+  const cash = account ? account.cash : 0;
+  const totalValue = cash + holdingsValue;
+  const accountProfitLoss = totalValue - START_CASH;
 
-  // (Early return must come AFTER all the hooks above)
+  // (Early returns must come AFTER all the hooks above)
   if (loading) {
     return (
       <div className="portfolio-page">
         <Navbar />
         <div className="portfolio-content">
           <h1>My Portfolio</h1>
-          <p className="portfolio-note">Loading live prices...</p>
+          <p className="portfolio-note">Loading your account...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError || !account) {
+    return (
+      <div className="portfolio-page">
+        <Navbar />
+        <div className="portfolio-content">
+          <h1>My Portfolio</h1>
+          <p className="portfolio-note">{loadError || 'Could not load your account.'}</p>
         </div>
       </div>
     );
@@ -183,91 +207,59 @@ function Portfolio() {
       <Navbar />
 
       <div className="portfolio-content">
-        <h1>My Portfolio</h1>
+        <div className="portfolio-title-row">
+          <h1>My Portfolio</h1>
+          {!USE_BACKEND && (
+            <button className="reset-account-btn" onClick={handleReset}>
+              Reset practice account
+            </button>
+          )}
+        </div>
 
         <MarketStatusBar flush />
 
         {missingCount > 0 && (
           <p className="portfolio-note">
             Price data isn't available yet for {missingCount}{' '}
-            {missingCount === 1 ? 'holding' : 'holdings'}, so the totals below leave{' '}
-            {missingCount === 1 ? 'it' : 'them'} out.
+            {missingCount === 1 ? 'holding' : 'holdings'}, so the holdings value, total value and
+            profit/loss are incomplete for now.
           </p>
         )}
 
         <div className="portfolio-summary">
           <div className="summary-card-wrap">
             <div className="summary-card">
+              <p className="summary-label">Cash</p>
+              <p className="summary-value">{money(cash)}</p>
+            </div>
+          </div>
+          <div className="summary-card-wrap">
+            <div className="summary-card">
+              <p className="summary-label">Holdings Value</p>
+              <p className="summary-value">{money(holdingsValue)}</p>
+            </div>
+          </div>
+          <div className="summary-card-wrap">
+            <div className="summary-card">
               <p className="summary-label">Total Value</p>
-              <p className="summary-value">${totalValue.toFixed(2)}</p>
+              <p className="summary-value">{money(totalValue)}</p>
             </div>
           </div>
           <div className="summary-card-wrap">
             <div className="summary-card">
-              <p className="summary-label">Invested</p>
-              <p className="summary-value">${totalInvested.toFixed(2)}</p>
-            </div>
-          </div>
-          <div className="summary-card-wrap">
-            <div className="summary-card">
-              <p className="summary-label">Profit / Loss</p>
-              <p className={`summary-value ${totalProfitLoss >= 0 ? 'positive' : 'negative'}`}>
-                {signedMoney(totalProfitLoss)}
+              <p className="summary-label">Profit / Loss (vs {money(START_CASH)} start)</p>
+              <p
+                className={`summary-value ${
+                  missingCount > 0 ? '' : accountProfitLoss >= 0 ? 'positive' : 'negative'
+                }`}
+              >
+                {missingCount > 0 ? '—' : signedMoney(accountProfitLoss)}
               </p>
             </div>
           </div>
         </div>
 
-        {/* Add a holding */}
-        <form className="holding-form" onSubmit={handleAdd}>
-          <select value={formSymbol} onChange={(e) => setFormSymbol(e.target.value)}>
-            {symbols.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <input
-            type="number"
-            step="any"
-            min="0"
-            placeholder="Quantity"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            required
-          />
-
-          <input
-            type="number"
-            step="0.01"
-            min="0.01"
-            placeholder="Buy price"
-            value={buyPrice}
-            onChange={(e) => setBuyPrice(e.target.value)}
-            required
-          />
-
-          <button
-            type="button"
-            className="use-price-btn"
-            onClick={useCurrentPrice}
-            disabled={!formLive}
-          >
-            Use current price
-          </button>
-
-          <button type="submit" className="add-holding-btn">
-            Add Holding
-          </button>
-        </form>
-
-        {formLive && (
-          <p className="portfolio-note">
-            {formSymbol} is ${formLive.price.toFixed(2)} right now.
-          </p>
-        )}
-
+        <h2 className="portfolio-section-title">Holdings</h2>
         {holdings.length > 0 ? (
           <div className="holdings-table-wrap">
             <table className="holdings-table">
@@ -295,7 +287,7 @@ function Portfolio() {
                       </div>
                     </td>
                     <td>{h.quantity}</td>
-                    <td>${h.avgBuyPrice.toFixed(2)}</td>
+                    <td>{money(h.avgBuyPrice)}</td>
 
                     {h.unavailable ? (
                       <>
@@ -306,10 +298,10 @@ function Portfolio() {
                     ) : (
                       <>
                         <td>
-                          ${h.currentPrice.toFixed(2)}
+                          {money(h.currentPrice)}
                           {h.stale && marketOpen && <span className="stale-badge">DELAYED</span>}
                         </td>
-                        <td>${h.currentValue.toFixed(2)}</td>
+                        <td>{money(h.currentValue)}</td>
                         <td className={h.profitLoss >= 0 ? 'positive' : 'negative'}>
                           {signedMoney(h.profitLoss)} ({h.profitLossPercent.toFixed(1)}%)
                         </td>
@@ -317,12 +309,9 @@ function Portfolio() {
                     )}
 
                     <td>
-                      <button
-                        className="remove-holding-btn"
-                        onClick={() => handleRemove(h.symbol)}
-                      >
-                        Remove
-                      </button>
+                      <Link to={`/stock/${h.symbol}`} className="trade-link-btn">
+                        Trade
+                      </Link>
                     </td>
                   </tr>
                 ))}
@@ -331,8 +320,57 @@ function Portfolio() {
           </div>
         ) : (
           <p className="portfolio-note">
-            You don't own any stocks yet. Use the form above to add your first holding.
+            You don't own any stocks yet. Open a stock from the{' '}
+            <Link to="/dashboard" className="portfolio-link">Dashboard</Link> and place your first
+            order.
           </p>
+        )}
+
+        <h2 className="portfolio-section-title">Trade history</h2>
+        {trades.length > 0 ? (
+          <div className="holdings-table-wrap">
+            <table className="holdings-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Symbol</th>
+                  <th>Side</th>
+                  <th>Qty</th>
+                  <th>Price</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {trades.slice(0, HISTORY_ROWS).map((t) => (
+                  <tr key={t.id}>
+                    <td>
+                      {new Date(t.timestamp).toLocaleString([], {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                      })}
+                    </td>
+                    <td>
+                      <div className="holding-id">
+                        <HoldingLogo symbol={t.symbol} />
+                        <span className="holding-symbol">{t.symbol}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`side-badge ${t.side}`}>{t.side.toUpperCase()}</span>
+                    </td>
+                    <td>{t.quantity}</td>
+                    <td>{money(t.price)}</td>
+                    <td>{money(t.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="portfolio-note">No trades yet.</p>
         )}
       </div>
     </div>
