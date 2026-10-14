@@ -1,11 +1,18 @@
 import api from './auth';
 
+// The US stocks this app is built for (prices in dollars).
+// If the backend adds other symbols (for example Indian stocks, priced in rupees),
+// they are ignored here until the screens support them.
+export const US_SYMBOLS = ['AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA', 'META', 'NVDA', 'NFLX', 'AMD', 'INTC'];
+
 // Used only when the backend's symbol list can't be loaded
-const FALLBACK_SYMBOLS = ['AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA', 'META', 'NVDA', 'NFLX', 'AMD', 'INTC'];
+const FALLBACK_SYMBOLS = US_SYMBOLS;
 
 export const getStockSymbols = async () => {
   const response = await api.get('/data/stocks');
-  return response.data.stocks;
+  const list = response.data.stocks;
+  if (!Array.isArray(list)) return US_SYMBOLS;
+  return list.filter((symbol) => US_SYMBOLS.includes(symbol));
 };
 
 export const getStockDetail = async (symbol) => {

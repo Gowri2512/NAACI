@@ -13,7 +13,7 @@ export const START_CASH = 100000;
 // In practice mode, copy the backend rule: refuse a trade when the market is
 // open but the price is more than 2 minutes old (a broken feed).
 // Set LOCAL_REFUSE_STALE to false to skip that check.
-const LOCAL_REFUSE_STALE = false;
+const LOCAL_REFUSE_STALE = true;
 const MAX_PRICE_AGE_SECONDS = 120;
 
 const STORAGE_KEY = 'naaci_paper_account';
