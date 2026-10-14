@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from typing import List
@@ -33,16 +34,38 @@ app.add_middleware(
 SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = os.getenv("ALGORITHM")
 
-def get_current_user(token: str):
-    """Verifies JWT token and returns user info"""
+oauth2_scheme = HTTPBearer()
+
+
+security = HTTPBearer(auto_error=True)
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+):
+    """Verify JWT and return the authenticated user's claims."""
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            credentials.credentials,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+        )
+
+        user_id = payload.get("user_id")
+        if user_id is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid token: missing user ID",
+            )
+
         return payload
+
     except JWTError:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token"
+            status_code=401,
+            detail="Invalid or expired token",
         )
+
 
 # ─── Health ────────────────────────────────────────────────────────────────────
 
@@ -87,23 +110,88 @@ def get_profile(user_id: int, db: Session = Depends(get_db)):
 
 # ─── Watchlist ─────────────────────────────────────────────────────────────────
 
+
 @app.post("/user/watchlist")
-def add_to_watchlist(request: WatchlistAdd, db: Session = Depends(get_db)):
-    """Adds a stock to user's watchlist"""
+def add_to_watchlist(
+    request: WatchlistAdd,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Adds a stock to the authenticated user's watchlist."""
+    authenticated_user_id = int(current_user["user_id"])
+
     existing = db.query(Watchlist).filter(
-        Watchlist.user_id == request.user_id,
+        Watchlist.user_id == authenticated_user_id,
         Watchlist.stock_symbol == request.stock_symbol.upper()
     ).first()
+
     if existing:
-        raise HTTPException(status_code=400, detail="Stock already in watchlist")
+        raise HTTPException(
+            status_code=400,
+            detail="Stock already in watchlist"
+        )
+
     item = Watchlist(
-        user_id=request.user_id,
+        user_id=authenticated_user_id,
         stock_symbol=request.stock_symbol.upper()
     )
     db.add(item)
     db.commit()
     db.refresh(item)
     return item
+
+
+@app.get("/user/watchlist/{user_id}")
+def get_watchlist(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Gets the authenticated user's watchlist."""
+    authenticated_user_id = int(current_user["user_id"])
+
+    if user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot access another user's watchlist"
+        )
+
+    return db.query(Watchlist).filter(
+        Watchlist.user_id == authenticated_user_id
+    ).all()
+
+
+@app.delete("/user/watchlist/{user_id}/{symbol}")
+def remove_from_watchlist(
+    user_id: int,
+    symbol: str,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Removes a stock from the authenticated user's watchlist."""
+    authenticated_user_id = int(current_user["user_id"])
+
+    if user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot modify another user's watchlist"
+        )
+
+    item = db.query(Watchlist).filter(
+        Watchlist.user_id == authenticated_user_id,
+        Watchlist.stock_symbol == symbol.upper()
+    ).first()
+
+    if not item:
+        raise HTTPException(
+            status_code=404,
+            detail="Stock not in watchlist"
+        )
+
+    db.delete(item)
+    db.commit()
+    return {"message": f"{symbol} removed from watchlist"}
+
 
 @app.get("/user/watchlist/{user_id}")
 def get_watchlist(user_id: int, db: Session = Depends(get_db)):
@@ -128,68 +216,141 @@ def remove_from_watchlist(user_id: int, symbol: str, db: Session = Depends(get_d
 
 # ─── Portfolio ─────────────────────────────────────────────────────────────────
 
+
+# ─── Portfolio ────────────────────────────────────────────────────────────────
+
 @app.post("/user/portfolio")
-def add_to_portfolio(request: PortfolioAdd, db: Session = Depends(get_db)):
-    """Adds a stock purchase to user's portfolio"""
+def add_to_portfolio(
+    request: PortfolioAdd,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Adds a stock purchase to the authenticated user's portfolio."""
+    authenticated_user_id = int(current_user["user_id"])
+
+    if request.quantity <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Quantity must be greater than zero",
+        )
+
+    if request.buy_price <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Buy price must be greater than zero",
+        )
+
     item = Portfolio(
-        user_id=request.user_id,
+        user_id=authenticated_user_id,
         stock_symbol=request.stock_symbol.upper(),
         quantity=request.quantity,
-        buy_price=request.buy_price
+        buy_price=request.buy_price,
     )
     db.add(item)
     db.commit()
     db.refresh(item)
     return item
 
+
 @app.get("/user/portfolio/{user_id}")
-def get_portfolio(user_id: int, db: Session = Depends(get_db)):
-    """Gets all stocks in user's portfolio"""
-    items = db.query(Portfolio).filter(
-        Portfolio.user_id == user_id
+def get_portfolio(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Gets the authenticated user's portfolio."""
+    authenticated_user_id = int(current_user["user_id"])
+
+    if user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot access another user's portfolio",
+        )
+
+    return db.query(Portfolio).filter(
+        Portfolio.user_id == authenticated_user_id
     ).all()
-    return items
+
 
 # ─── Price Alerts ──────────────────────────────────────────────────────────────
 
+
 @app.post("/user/alerts")
-def add_alert(request: AlertAdd, db: Session = Depends(get_db)):
-    """Creates a price alert for a stock"""
+def add_alert(
+    request: AlertAdd,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
     if request.alert_type not in ["above", "below"]:
         raise HTTPException(
             status_code=400,
-            detail="alert_type must be 'above' or 'below'"
+            detail="alert_type must be 'above' or 'below'",
         )
+
+    user_id = int(current_user["user_id"])
+
     alert = PriceAlert(
-        user_id=request.user_id,
+        user_id=user_id,
         stock_symbol=request.stock_symbol.upper(),
         target_price=request.target_price,
-        alert_type=request.alert_type
+        alert_type=request.alert_type,
     )
+
     db.add(alert)
     db.commit()
     db.refresh(alert)
     return alert
 
+
 @app.get("/user/alerts/{user_id}")
-def get_alerts(user_id: int, db: Session = Depends(get_db)):
-    """Gets all price alerts for a user"""
-    alerts = db.query(PriceAlert).filter(
-        PriceAlert.user_id == user_id
-    ).all()
-    return alerts
+def get_alerts(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    authenticated_user_id = int(current_user["user_id"])
+
+    if user_id != authenticated_user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot access another user's alerts",
+        )
+
+    return (
+        db.query(PriceAlert)
+        .filter(PriceAlert.user_id == authenticated_user_id)
+        .all()
+    )
+
 
 @app.delete("/user/alerts/{alert_id}")
-def delete_alert(alert_id: int, db: Session = Depends(get_db)):
-    """Deletes a price alert"""
-    alert = db.query(PriceAlert).filter(
-        PriceAlert.id == alert_id
-    ).first()
+def delete_alert(
+    alert_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    authenticated_user_id = int(current_user["user_id"])
+
+    alert = (
+        db.query(PriceAlert)
+        .filter(
+            PriceAlert.id == alert_id,
+            PriceAlert.user_id == authenticated_user_id,
+        )
+        .first()
+    )
+
     if not alert:
-        raise HTTPException(status_code=404, detail="Alert not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Alert not found",
+        )
+
     db.delete(alert)
     db.commit()
+
     return {"message": "Alert deleted"}
+
 
 # Global crash flag
 is_crashed = False

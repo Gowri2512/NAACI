@@ -311,9 +311,12 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
         for e in events
     ]
 
+
 @app.get("/data/resilience/summary")
 def get_resilience_summary(db: Session = Depends(get_db)):
-    """Headline numbers for the dashboard: total heals, failures, average recovery."""
+    """Headline metrics and event-type counts for the resilience dashboard."""
+
+    # Successful recoveries grouped by healing strategy.
     rows = (
         db.query(
             HealingEvent.strategy,
@@ -324,33 +327,65 @@ def get_resilience_summary(db: Session = Depends(get_db)):
         .group_by(HealingEvent.strategy)
         .all()
     )
+
     by_strategy = [
         {
             "strategy": strategy,
             "count": int(count),
-            "avg_recovery_seconds": round(float(avg), 1) if avg is not None else None,
+            "avg_recovery_seconds": (
+                round(float(avg), 1) if avg is not None else None
+            ),
         }
         for strategy, count, avg in rows
     ]
-    total = sum(item["count"] for item in by_strategy)
-    failed = (
-        db.query(func.count(HealingEvent.id))
-        .filter(HealingEvent.event_type == "heal_failed")
-        .scalar()
-    ) or 0
-    overall = (
+
+    total_successes = sum(item["count"] for item in by_strategy)
+
+    # Count every event type, including attempts and missed crashes.
+    event_rows = (
+        db.query(
+            HealingEvent.event_type,
+            func.count(HealingEvent.id),
+        )
+        .group_by(HealingEvent.event_type)
+        .all()
+    )
+    event_counts = {
+        event_type: int(count)
+        for event_type, count in event_rows
+    }
+
+    failed = event_counts.get("heal_failed", 0)
+    attempts = event_counts.get("heal_attempt", 0)
+    missed_crashes = event_counts.get("crash_missed", 0)
+
+    overall_avg = (
         db.query(func.avg(HealingEvent.recovery_time_seconds))
         .filter(HealingEvent.event_type == "heal_success")
         .scalar()
     )
+
     last = db.query(func.max(HealingEvent.timestamp)).scalar()
+
     return {
-        "total_heals": total,
-        "failed_heals": int(failed),
-        "avg_recovery_seconds": round(float(overall), 1) if overall is not None else None,
+        # Keep existing fields for compatibility.
+        "total_heals": total_successes,
+        "failed_heals": failed,
+        "avg_recovery_seconds": (
+            round(float(overall_avg), 1)
+            if overall_avg is not None
+            else None
+        ),
         "by_strategy": by_strategy,
         "last_event": last.isoformat() if last else None,
+
+        # New fields for a more informative dashboard.
+        "successful_heals": total_successes,
+        "heal_attempts": attempts,
+        "missed_crashes": missed_crashes,
+        "event_counts": event_counts,
     }
+
 
 @app.get("/data/resilience/bandit")
 def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):

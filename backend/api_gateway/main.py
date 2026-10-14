@@ -85,32 +85,99 @@ def health_check():
         "version": "2.0-real"
     }
 
+
 @app.get("/status")
 async def get_all_status():
     """
-    Checks health of all services simultaneously.
-    This is what the monitoring dashboard calls.
+    Checks all backend services and returns status,
+    response latency, and the time of each health check.
     """
-    results = {}
+    from datetime import datetime, timezone
+    import asyncio
+    import time
+
     services = {
         "auth_service": AUTH_URL,
         "user_service": USER_URL,
         "data_service": DATA_URL,
     }
 
-    async with httpx.AsyncClient(timeout=3) as client:
-        for name, url in services.items():
-            try:
-                response = await client.get(f"{url}/health")
-                data = response.json()
-                results[name] = {
-                    "status": data.get("status", "unknown"),
-                    "version": data.get("version", "unknown")
+    checked_at = datetime.now(timezone.utc).isoformat()
+
+    async def check_service(client, name, url):
+        started = time.perf_counter()
+
+        try:
+            response = await client.get(f"{url}/health")
+            latency_ms = round((time.perf_counter() - started) * 1000, 2)
+
+            if response.status_code != 200:
+                return {
+                    "status": "unhealthy",
+                    "latency_ms": latency_ms,
+                    "last_checked": checked_at,
+                    "http_status": response.status_code,
                 }
-            except Exception:
-                results[name] = {"status": "unreachable"}
+
+            try:
+                data = response.json()
+            except ValueError:
+                return {
+                    "status": "unhealthy",
+                    "latency_ms": latency_ms,
+                    "last_checked": checked_at,
+                    "error": "Invalid JSON health response",
+                }
+
+            service_status = data.get("status", "unknown")
+            if service_status != "healthy":
+                service_status = "unhealthy" if service_status != "unknown" else "unknown"
+
+            result = {
+                "status": service_status,
+                "latency_ms": latency_ms,
+                "last_checked": checked_at,
+                "http_status": response.status_code,
+            }
+
+            if "version" in data:
+                result["version"] = data["version"]
+
+            return result
+
+        except httpx.TimeoutException:
+            return {
+                "status": "timeout",
+                "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+                "last_checked": checked_at,
+                "error": "Health check timed out",
+            }
+        except httpx.RequestError:
+            return {
+                "status": "unreachable",
+                "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+                "last_checked": checked_at,
+                "error": "Could not connect to service",
+            }
+
+    async with httpx.AsyncClient(timeout=3) as client:
+        names = list(services.keys())
+        checks = [
+            check_service(client, name, services[name])
+            for name in names
+        ]
+        responses = await asyncio.gather(*checks)
+
+    results = dict(zip(names, responses))
+    results["overall_status"] = (
+        "healthy"
+        if all(results[name]["status"] == "healthy" for name in names)
+        else "degraded"
+    )
+    results["last_checked"] = checked_at
 
     return results
+
 
 # ─── Auth Routes (Public — no token needed) ────────────────────────────────────
 
@@ -137,36 +204,117 @@ async def create_profile(request: Request, user=Depends(verify_token)):
 async def get_profile(user_id: int, user=Depends(verify_token)):
     return await forward("GET", f"{USER_URL}/user/profile/{user_id}", "User service")
 
+
 @app.post("/user/watchlist")
 async def add_watchlist(request: Request, user=Depends(verify_token)):
     body = await request.json()
-    return await forward("POST", f"{USER_URL}/user/watchlist", "User service", json=body)
+    return await forward(
+        "POST",
+        f"{USER_URL}/user/watchlist",
+        "User service",
+        json=body,
+        headers={"Authorization": request.headers.get("Authorization", "")},
+    )
+
 
 @app.get("/user/watchlist/{user_id}")
-async def get_watchlist(user_id: int, user=Depends(verify_token)):
-    return await forward("GET", f"{USER_URL}/user/watchlist/{user_id}", "User service")
+async def get_watchlist(
+    user_id: int,
+    request: Request,
+    user=Depends(verify_token),
+):
+    return await forward(
+        "GET",
+        f"{USER_URL}/user/watchlist/{user_id}",
+        "User service",
+        headers={"Authorization": request.headers.get("Authorization", "")},
+    )
+
 
 @app.delete("/user/watchlist/{user_id}/{symbol}")
-async def remove_watchlist(user_id: int, symbol: str, user=Depends(verify_token)):
-    return await forward("DELETE", f"{USER_URL}/user/watchlist/{user_id}/{symbol}", "User service")
+async def remove_watchlist(
+    user_id: int,
+    symbol: str,
+    request: Request,
+    user=Depends(verify_token),
+):
+    return await forward(
+        "DELETE",
+        f"{USER_URL}/user/watchlist/{user_id}/{symbol}",
+        "User service",
+        headers={"Authorization": request.headers.get("Authorization", "")},
+    )
+
+
 
 @app.post("/user/portfolio")
 async def add_portfolio(request: Request, user=Depends(verify_token)):
     body = await request.json()
-    return await forward("POST", f"{USER_URL}/user/portfolio", "User service", json=body)
+    return await forward(
+        "POST",
+        f"{USER_URL}/user/portfolio",
+        "User service",
+        json=body,
+        headers={"Authorization": request.headers.get("Authorization", "")},
+    )
+
 
 @app.get("/user/portfolio/{user_id}")
-async def get_portfolio(user_id: int, user=Depends(verify_token)):
-    return await forward("GET", f"{USER_URL}/user/portfolio/{user_id}", "User service")
+async def get_portfolio(
+    user_id: int,
+    request: Request,
+    user=Depends(verify_token),
+):
+    return await forward(
+        "GET",
+        f"{USER_URL}/user/portfolio/{user_id}",
+        "User service",
+        headers={"Authorization": request.headers.get("Authorization", "")},
+    )
+
+
 
 @app.post("/user/alerts")
 async def add_alert(request: Request, user=Depends(verify_token)):
     body = await request.json()
-    return await forward("POST", f"{USER_URL}/user/alerts", "User service", json=body)
+    return await forward(
+        "POST",
+        f"{USER_URL}/user/alerts",
+        "User service",
+        json=body,
+        headers={"Authorization": request.headers.get("Authorization", "")},
+    )
+
+
 
 @app.get("/user/alerts/{user_id}")
-async def get_alerts(user_id: int, user=Depends(verify_token)):
-    return await forward("GET", f"{USER_URL}/user/alerts/{user_id}", "User service")
+async def get_alerts(
+    user_id: int,
+    request: Request,
+    user=Depends(verify_token),
+):
+    return await forward(
+        "GET",
+        f"{USER_URL}/user/alerts/{user_id}",
+        "User service",
+        headers={"Authorization": request.headers.get("Authorization", "")},
+    )
+
+
+
+@app.delete("/user/alerts/{alert_id}")
+async def delete_alert(
+    alert_id: int,
+    request: Request,
+    user=Depends(verify_token),
+):
+    return await forward(
+        "DELETE",
+        f"{USER_URL}/user/alerts/{alert_id}",
+        "User service",
+        headers={"Authorization": request.headers.get("Authorization", "")},
+    )
+
 
 # ─── Data Routes (Protected — token required) ──────────────────────────────────
 
@@ -220,6 +368,18 @@ async def get_health_status(points: int = 60):
         "GET", f"{DATA_URL}/data/resilience/health", "Data service",
         timeout=10, params={"points": points},
     )
+
+
+@app.get("/resilience/summary")
+async def get_resilience_summary():
+    """Forwards resilience summary metrics to the dashboard."""
+    return await forward(
+        "GET",
+        f"{DATA_URL}/data/resilience/summary",
+        "Data service",
+        timeout=10,
+    )
+
 
 # ─── Live chart, summary, and "Break it" ───────────────────────────────────────
 
