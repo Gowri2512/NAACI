@@ -9,6 +9,7 @@ import {
   buildLatencySeries,
 } from '../api/resilience';
 import { fetchBandit, buildBanditScores } from '../api/bandit';
+import { fetchSummary, buildSummary } from '../api/chaos';
 import HUD from '../components/HUD';
 import NeuralCore from '../components/NeuralCore';
 import ThoughtStream from '../components/ThoughtStream';
@@ -16,11 +17,13 @@ import LatencyGraph from '../components/LatencyGraph';
 import StrategyEngine from '../components/StrategyEngine';
 import ServiceHealthPanel from '../components/ServiceHealthPanel';
 import BanditPanel from '../components/BanditPanel';
+import SummaryPanel from '../components/SummaryPanel';
+import ChaosPanel from '../components/ChaosPanel';
 import ScrollReveal from '../../../shared/components/ScrollReveal';
 import './ResilienceDashboard.css';
 
 const REFRESH_MS = 5000; // events and health: every 5 seconds
-const BANDIT_REFRESH_MS = 10000; // bandit data: every 10 seconds
+const SLOW_REFRESH_MS = 10000; // bandit and summary: every 10 seconds
 
 // Small helper for status messages
 function PanelMessage({ children }) {
@@ -33,8 +36,13 @@ function ResilienceDashboard() {
   const [rawEvents, setRawEvents] = useState([]);
   const [health, setHealth] = useState(null);
   const [bandit, setBandit] = useState(null);
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
+
+  // The crash button only appears when the address ends in ?demo=1
+  const showDemoControls =
+    new URLSearchParams(window.location.search).get('demo') === '1';
 
   // Events and health: fetch once, then every 5 seconds
   useEffect(() => {
@@ -79,7 +87,29 @@ function ResilienceDashboard() {
     };
 
     loadBandit();
-    const interval = setInterval(loadBandit, BANDIT_REFRESH_MS);
+    const interval = setInterval(loadBandit, SLOW_REFRESH_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
+  // Healing summary: its own timer, every 10 seconds
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadSummary = async () => {
+      try {
+        const data = await fetchSummary();
+        if (!cancelled) setSummary(buildSummary(data));
+      } catch (err) {
+        // not available (yet): the summary panel simply stays hidden
+      }
+    };
+
+    loadSummary();
+    const interval = setInterval(loadSummary, SLOW_REFRESH_MS);
 
     return () => {
       cancelled = true;
@@ -132,6 +162,8 @@ function ResilienceDashboard() {
       )}
 
       <HUD services={services} />
+
+      {showDemoControls && <ChaosPanel />}
 
       <ScrollReveal>
         <NeuralCore services={services} />
@@ -192,6 +224,10 @@ function ResilienceDashboard() {
         ) : (
           <PanelMessage>Waiting for bandit data...</PanelMessage>
         )}
+      </ScrollReveal>
+
+      <ScrollReveal delay={275}>
+        <SummaryPanel summary={summary} />
       </ScrollReveal>
 
       <ScrollReveal delay={300}>

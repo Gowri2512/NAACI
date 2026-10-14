@@ -1,0 +1,165 @@
+.extra-section {
+  margin: 24px 0;
+}
+
+.extra-title {
+  margin: 0 0 4px 0;
+  font-size: 20px;
+  background: linear-gradient(90deg, #00D9FF, #B026FF);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.extra-subtitle {
+  margin: 0 0 16px 0;
+  font-size: 13px;
+  color: #5a7ba8;
+}
+
+.extra-panel-title {
+  margin: 0 0 4px 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: #00D9FF;
+}
+
+/* ---------- Glowing cut-corner panel ---------- */
+.extra-frame {
+  display: flex;
+  padding: 2px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #00D9FF, #8B2CFF, #B026FF, #00D9FF);
+  clip-path: polygon(0 14px, 14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+  box-shadow: 0 0 20px rgba(0, 217, 255, 0.2);
+}
+
+.extra-panel {
+  flex: 1;
+  min-width: 0;
+  background: linear-gradient(135deg, #0a0f24, #0d0a26);
+  clip-path: polygon(0 13px, 13px 0, 100% 0, 100% calc(100% - 13px), calc(100% - 13px) 100%, 0 100%);
+  padding: 16px 18px;
+  color: #E8F4FF;
+}
+
+/* ---------- Healing summary ---------- */
+.heal-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.heal-stat-label {
+  margin: 0 0 6px 0;
+  font-size: 13px;
+  color: #5a7ba8;
+}
+
+.heal-stat-value {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.heal-stat-value.bad {
+  color: #ff4d6d;
+  text-shadow: 0 0 8px rgba(255, 77, 109, 0.3);
+}
+
+.heal-unit {
+  font-size: 14px;
+  font-weight: 500;
+  color: #5a7ba8;
+}
+
+.heal-strategies {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0 0;
+}
+
+.heal-strategy-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(0, 217, 255, 0.1);
+  font-size: 14px;
+}
+
+.heal-strategy-row:last-child {
+  border-bottom: none;
+}
+
+.heal-strategy-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 150px;
+  font-weight: 700;
+}
+
+.heal-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.heal-strategy-meta {
+  color: #A8C5E0;
+}
+
+/* ---------- Crash button ---------- */
+.chaos-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.chaos-btn {
+  background: linear-gradient(90deg, #ff4d6d, #B026FF);
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 24px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 0 16px rgba(255, 77, 109, 0.35);
+  transition: opacity 0.2s ease;
+}
+
+.chaos-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.chaos-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.chaos-message {
+  margin: 12px 0 0 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.chaos-message.success {
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.chaos-message.error {
+  color: #ff4d6d;
+  background: rgba(255, 77, 109, 0.1);
+  border: 1px solid rgba(255, 77, 109, 0.4);
+}
