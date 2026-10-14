@@ -27,10 +27,15 @@ app.add_middleware(
 ALPHA_VANTAGE_KEY = os.getenv("ALPHA_VANTAGE_KEY")
 ALPHA_VANTAGE_URL = "https://www.alphavantage.co/query"
 
-# Popular stocks available in the app
+# Popular US and Indian stocks available in the app
 AVAILABLE_STOCKS = [
+    # US stocks
     "AAPL", "GOOGL", "MSFT", "AMZN", "TSLA",
-    "META", "NVDA", "NFLX", "AMD", "INTC"
+    "META", "NVDA", "NFLX", "AMD", "INTC",
+
+    # Indian stocks
+    "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK",
+    "SBIN", "BHARTIARTL", "ITC", "LT", "HINDUNILVR"
 ]
 
 # ─── Request Models ────────────────────────────────────────────────────────────
@@ -61,7 +66,7 @@ def get_available_stocks():
 
 # ─── Stock Price ───────────────────────────────────────────────────────────────
 
-STALE_AFTER_SECONDS = 2700  # 45 minutes
+STALE_AFTER_SECONDS = 120  # 2 minutes
 
 
 @app.get("/data/stocks/{symbol}")
