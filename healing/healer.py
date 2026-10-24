@@ -44,8 +44,14 @@ def _run_az(args, retries=1):
                 capture_output=True,
                 text=True,
             )
+        
         except subprocess.CalledProcessError as e:
             last_error = e
+            log_line(
+                f"Azure CLI failed (exit code {e.returncode}). "
+                f"Command: {' '.join(e.cmd)}. "
+                f"Error: {(e.stderr or e.stdout or str(e)).strip()}"
+            )
             if attempt < retries:
                 time.sleep(2)
     raise last_error

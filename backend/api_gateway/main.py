@@ -240,30 +240,82 @@ async def get_resilience_summary():
 BREAK_COOLDOWN_SECONDS = 45
 _last_break = {"t": 0.0}
 
+
 @app.post("/resilience/break")
 async def break_a_service():
-    """Crash user-service on purpose so visitors can watch it self-heal.
-    Off by default: only works while BREAK_ENABLED=1 is set on the gateway."""
+    """Crash user-service and record the outcome for the dashboard."""
     if os.getenv("BREAK_ENABLED", "0") != "1":
-        return JSONResponse(status_code=403, content={"detail": "Break button is disabled"})
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Break button is disabled"},
+        )
+
     now = time.time()
     wait = BREAK_COOLDOWN_SECONDS - (now - _last_break["t"])
     if wait > 0:
         return JSONResponse(
             status_code=429,
-            content={"detail": "Cooldown active", "retry_after_seconds": int(wait) + 1},
+            content={
+                "detail": "Cooldown active",
+                "retry_after_seconds": int(wait) + 1,
+            },
         )
+
     _last_break["t"] = now
-    try:
-        async with httpx.AsyncClient(timeout=3) as client:
-            await client.post(f"{USER_URL}/crash")
-    except Exception:
-        pass  # the process exits mid-request, so an error here is expected
+    event_type = "crash_indeterminate"
+    detail = "Crash request outcome could not be confirmed"
+
+    async with httpx.AsyncClient(timeout=3) as client:
+        # Check that the target was healthy before the crash request.
+        was_healthy = False
+        try:
+            health = await client.get(f"{USER_URL}/health")
+            was_healthy = health.status_code == 200
+        except httpx.RequestError:
+            pass
+
+        try:
+            response = await client.post(f"{USER_URL}/crash")
+            if response.status_code < 400:
+                event_type = "crash_triggered"
+                detail = "Crash endpoint returned a successful response"
+            else:
+                detail = f"Crash endpoint returned HTTP {response.status_code}"
+        except httpx.RequestError:
+            if was_healthy:
+                # The service's /crash handler terminates its own process.
+                event_type = "crash_triggered"
+                detail = "Crash request connection closed after a healthy pre-check; verify service restart"
+            else:
+                detail = "Crash request failed and the service was not confirmed healthy beforehand"
+
+        # Write the event to the Data Service.
+        try:
+            event_response = await client.post(
+                f"{DATA_URL}/data/resilience/events",
+                headers={
+                    "X-Internal-Event-Token": os.getenv(
+                        "INTERNAL_EVENT_TOKEN", ""
+                    )
+                },
+                json={
+                    "service_name": "user_service",
+                    "event_type": event_type,
+                    "strategy": None,
+                    "detail": detail,
+                },
+            )
+            event_response.raise_for_status()
+        except (httpx.HTTPError, httpx.RequestError) as exc:
+            print(f"Failed to record manual crash event: {exc}", flush=True)
+
     return {
         "status": "crash_sent",
         "target": "user_service",
+        "event_type": event_type,
         "next_allowed_in_seconds": BREAK_COOLDOWN_SECONDS,
     }
+
 
 # ─── Chaos / Recovery ───────────────────────────────────────────────────────────
 

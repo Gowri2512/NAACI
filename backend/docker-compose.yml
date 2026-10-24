@@ -50,6 +50,8 @@ services:
       - DATA_SERVICE_URL=http://data_service:8003
       - SECRET_KEY=naaci-super-secret-key-2026-change-in-production
       - ALGORITHM=HS256
+      - BREAK_ENABLED=1
+      - INTERNAL_EVENT_TOKEN=naaci-internal-events-2026
     depends_on:
       - auth_service
       - user_service

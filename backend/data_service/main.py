@@ -10,10 +10,24 @@ from dotenv import load_dotenv
 from sqlalchemy import func, text
 from database import get_db, engine
 from models import Base, StockCache, Order, HealingEvent, BanditLog, HealthCheck
+from fastapi import Header
 
 load_dotenv()
 
-Base.metadata.create_all(bind=engine)
+
+import time
+
+for attempt in range(1, 11):
+    try:
+        Base.metadata.create_all(bind=engine)
+        print("Database initialized successfully.")
+        break
+    except Exception as exc:
+        if attempt == 10:
+            raise
+        print(f"Database connection attempt {attempt}/10 failed: {exc}")
+        time.sleep(5)
+
 
 app = FastAPI(title="NAACI Markets — Data Service")
 
@@ -310,6 +324,47 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
         }
         for e in events
     ]
+
+
+@app.post("/data/resilience/events")
+def create_resilience_event(
+    payload: dict,
+    x_internal_event_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    expected_token = os.getenv("INTERNAL_EVENT_TOKEN", "")
+
+    if not expected_token or x_internal_event_token != expected_token:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    service_name = payload.get("service_name")
+    event_type = payload.get("event_type")
+
+    if not service_name or not event_type:
+        raise HTTPException(
+            status_code=400,
+            detail="service_name and event_type are required",
+        )
+
+    event = HealingEvent(
+        service_name=service_name,
+        event_type=event_type,
+        strategy=payload.get("strategy"),
+        recovery_time_seconds=payload.get("recovery_time_seconds"),
+        detail=payload.get("detail"),
+    )
+
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+
+    return {
+        "id": event.id,
+        "service_name": event.service_name,
+        "event_type": event.event_type,
+        "detail": event.detail,
+    }
+
 
 @app.get("/data/resilience/summary")
 def get_resilience_summary(db: Session = Depends(get_db)):
