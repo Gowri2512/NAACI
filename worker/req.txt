@@ -1,0 +1,5 @@
+alpaca-py
+python-dotenv
+SQLAlchemy
+psycopg[binary]
+requests
