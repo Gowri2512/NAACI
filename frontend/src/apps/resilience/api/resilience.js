@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../../../config';
+import { getHealthFreshness } from './healthFreshness';
 
 const EVENTS_URL = `${API_BASE_URL}/resilience/events?limit=100`;
 const HEALTH_URL = `${API_BASE_URL}/resilience/health?points=60`;
@@ -9,7 +10,7 @@ const SERVICE_LIST = [
   { id: 'auth-service', name: 'Auth Service', keys: ['auth_service'] },
   { id: 'data-service', name: 'Data Service', keys: ['data_service'] },
   { id: 'user-service', name: 'User Service', keys: ['user_service'] },
-  { id: 'gateway-service', name: 'Gateway', keys: ['api_gateway', 'gateway_service', 'gateway'] },
+  { id: 'gateway-service', name: 'API Gateway', keys: ['api_gateway', 'gateway_service', 'gateway'] },
 ];
 
 const STRATEGY_LABELS = {
@@ -23,7 +24,12 @@ const STATUS_BY_EVENT = {
   heal_success: 'healthy',
   heal_attempt: 'healing',
   crash_triggered: 'crashed',
+  crash_succeeded: 'crashed',
+  chaos_triggered: 'crashed',
+  simulated_failure: 'crashed',
+  failure_detected: 'crashed',
   heal_failed: 'crashed',
+  recovery_detected: 'healthy',
 };
 
 const normalize = (name) => String(name || '').toLowerCase().replace(/-/g, '_');
@@ -39,7 +45,17 @@ const displayName = (serviceName) => {
 const strategyLabel = (strategy) => STRATEGY_LABELS[strategy] || strategy;
 
 const formatTime = (timestamp) =>
-  new Date(timestamp).toLocaleTimeString([], { hour12: false });
+  timestamp && !Number.isNaN(new Date(timestamp).getTime())
+    ? new Date(timestamp).toLocaleTimeString([], { hour12: false })
+    : '—';
+
+const numericLatency = (latency) =>
+  latency != null && Number.isFinite(Number(latency)) ? Number(latency) : null;
+
+const requestIdFromDetail = (detail) => {
+  const match = /(?:^|[\s;])request_id=([a-f0-9]{32})(?:\b|$)/i.exec(String(detail || ''));
+  return match ? match[1] : null;
+};
 
 const newestFirst = (events) =>
   [...events].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
@@ -67,16 +83,16 @@ const findReadings = (health, svc) => {
 };
 
 // ---------- Fetch ----------
-export const fetchResilienceEvents = async () => {
-  const response = await fetch(EVENTS_URL);
+export const fetchResilienceEvents = async (signal) => {
+  const response = await fetch(EVENTS_URL, { signal });
   if (!response.ok) throw new Error(`Resilience API returned ${response.status}`);
   const data = await response.json();
   if (!Array.isArray(data)) throw new Error('Unexpected response from resilience API');
   return data;
 };
 
-export const fetchHealth = async () => {
-  const response = await fetch(HEALTH_URL);
+export const fetchHealth = async (signal) => {
+  const response = await fetch(HEALTH_URL, { signal });
   if (!response.ok) throw new Error(`Health API returned ${response.status}`);
   const data = await response.json();
   if (!data || typeof data !== 'object' || !data.history) {
@@ -91,17 +107,18 @@ export const fetchHealth = async () => {
 // Starts from the latest healing event. If a monitoring check is NEWER than
 // that event, the check decides instead (so a missing "healed" event can't
 // leave a service stuck on "healing").
-export const buildServices = (events, health = null) => {
+export const buildServices = (events, health = null, now = Date.now()) => {
   const sorted = newestFirst(events);
 
   return SERVICE_LIST.map((svc) => {
     const latestEvent = sorted.find(
       (e) => svc.keys.includes(normalize(e.service_name)) && STATUS_BY_EVENT[e.event_type]
     );
-    let status = latestEvent ? STATUS_BY_EVENT[latestEvent.event_type] : 'healthy';
+    let status = latestEvent ? STATUS_BY_EVENT[latestEvent.event_type] : 'unknown';
 
     const { latest } = findReadings(health, svc);
-    if (latest && latest.timestamp) {
+    const freshness = getHealthFreshness(latest, now);
+    if (freshness === 'live' || freshness === 'unhealthy') {
       const checkIsNewer =
         !latestEvent || new Date(latest.timestamp) > new Date(latestEvent.timestamp);
 
@@ -113,6 +130,8 @@ export const buildServices = (events, health = null) => {
           status = 'crashed';
         }
       }
+    } else {
+      status = 'unknown';
     }
 
     return { id: svc.id, name: svc.name, status };
@@ -120,46 +139,137 @@ export const buildServices = (events, health = null) => {
 };
 
 // -> [{ id, time, message, level }]  (level: error / warning / info), newest first
-export const buildEventLog = (events, limit = 15) =>
+
+export const buildEventLog = (events, limit = 30) =>
   newestFirst(events)
     .slice(0, limit)
     .map((e) => {
       const name = displayName(e.service_name);
       const strategy = strategyLabel(e.strategy);
-      let message = e.event_type;
+      const requestId = String(e.event_type || '').startsWith('crash_')
+        ? requestIdFromDetail(e.detail)
+        : null;
+      let message = e.detail || e.event_type;
       let level = 'info';
 
       switch (e.event_type) {
         case 'crash_triggered':
-          message = `${name} crash detected`;
+        case 'simulated_failure':
+          message = `Simulated failure triggered for ${name}`;
           level = 'error';
           break;
-        case 'crash_missed':
-          message = `Crash attempt on ${name} missed (load balancer)`;
+
+        case 'crash_accepted':
+          message = `Crash request accepted for ${name}; awaiting Docker result`;
           level = 'warning';
           break;
-        case 'crash_indeterminate':
-          message = `Crash outcome unknown for ${name}`;
+
+        case 'crash_started':
+          message = `Controller is terminating the process for ${name}`;
           level = 'warning';
           break;
+
+        case 'crash_succeeded':
+          message = `Docker confirmed process termination for ${name}`;
+          level = 'error';
+          break;
+
+        case 'crash_failed':
+          message = `Docker termination failed for ${name}`;
+          level = 'error';
+          break;
+
+        case 'chaos_requested':
+          message = `Manual real failure requested for ${name}`;
+          level = 'warning';
+          break;
+
+        case 'chaos_started':
+          message = `Controller is triggering a real process failure for ${name}`;
+          level = 'warning';
+          break;
+
+        case 'chaos_triggered':
+          message = `Real process failure triggered for ${name}`;
+          level = 'error';
+          break;
+
+        case 'chaos_failed':
+          message = `Could not trigger a real failure for ${name}`;
+          level = 'warning';
+          break;
+
+        case 'chaos_skipped':
+          message = `Failure test skipped for ${name}`;
+          level = 'warning';
+          break;
+
+        case 'failure_detected':
+          message = `Monitor detected failure in ${name}`;
+          level = 'error';
+          break;
+
+        case 'strategy_selected':
+          message = `Bandit selected ${strategy} for ${name}`;
+          level = 'info';
+          break;
+
+        case 'monitor_started':
+          message = 'Independent health monitor started';
+          level = 'info';
+          break;
+
+        case 'monitor_info':
+          message = e.detail || 'Monitor information';
+          level = 'info';
+          break;
+
+        case 'recovery_detected':
+          message = `Monitor confirmed recovery of ${name}`;
+          level = 'info';
+          break;
+
         case 'heal_attempt':
           message = `Initiating self-healing for ${name} via ${strategy}`;
           level = 'warning';
           break;
+
         case 'heal_success':
           message = `${name} healed via ${strategy} in ${e.recovery_time_seconds}s`;
           level = 'info';
           break;
+
         case 'heal_failed':
           message = `Healing failed for ${name} (${strategy})`;
           level = 'error';
           break;
+
+        case 'crash_missed':
+          message = `Simulation attempt on ${name} was missed`;
+          level = 'warning';
+          break;
+
+        case 'crash_indeterminate':
+          message = `Simulation outcome unknown for ${name}`;
+          level = 'warning';
+          break;
+
         default:
+          message = e.detail || e.event_type;
           break;
       }
 
-      return { id: e.id, time: formatTime(e.timestamp), message, level };
+      if (requestId) message += ` · Operation ID: ${requestId}`;
+
+      return {
+        id: e.id,
+        time: formatTime(e.timestamp),
+        message,
+        level,
+        requestId,
+      };
     });
+
 
 // -> [{ time, recoveryTime }], oldest first
 export const buildRecoveryHistory = (events, limit = 12) =>
@@ -216,20 +326,33 @@ export const buildStrategyScores = (events) => {
 // -> one card per service:
 // { id, name, state, rawStatus, latency, checkedAt, points: [{ time, latency }] }
 // A latency of null means "no response", and shows as a gap in the line.
-export const buildHealthCards = (health) =>
+export const buildHealthCards = (health, now = Date.now()) =>
   SERVICE_LIST.map((svc) => {
     const { latest, readings } = findReadings(health, svc);
+    const freshness = getHealthFreshness(latest, now);
+    const state = {
+      live: 'healthy',
+      unhealthy: 'down',
+      stale: 'stale',
+      unknown: 'unknown',
+    }[freshness];
 
     return {
       id: svc.id,
       name: svc.name,
-      state: latest ? healthState(latest.status) : 'unknown',
+      state,
+      freshness,
       rawStatus: latest ? latest.status : 'unknown',
-      latency: latest && latest.latency_ms != null ? latest.latency_ms : null,
-      checkedAt: latest ? formatTime(latest.timestamp) : null,
+      latency: freshness === 'live' || freshness === 'unhealthy'
+        ? numericLatency(latest.latency_ms)
+        : null,
+      lastKnownLatency: latest ? numericLatency(latest.latency_ms) : null,
+      checkedAt: latest && latest.timestamp
+        ? new Date(latest.timestamp).toLocaleString()
+        : null,
       points: readings.map((r) => ({
         time: formatTime(r.timestamp),
-        latency: r.latency_ms,
+        latency: numericLatency(r.latency_ms),
       })),
     };
   });
@@ -241,12 +364,14 @@ export const buildLatencySeries = (health) => {
 
   Object.values(history).forEach((readings) => {
     (readings || []).forEach((reading) => {
-      if (reading.latency_ms == null) return; // skip "no response" readings
+      const latency = numericLatency(reading.latency_ms);
+      if (latency == null || !reading.timestamp) return;
       const minute = new Date(reading.timestamp);
+      if (Number.isNaN(minute.getTime())) return;
       minute.setSeconds(0, 0);
       const key = minute.getTime();
       if (!buckets[key]) buckets[key] = { total: 0, count: 0 };
-      buckets[key].total += Number(reading.latency_ms);
+      buckets[key].total += latency;
       buckets[key].count += 1;
     });
   });
@@ -260,6 +385,6 @@ export const buildLatencySeries = (health) => {
         minute: '2-digit',
         hour12: false,
       }),
-      latency: Math.round(buckets[key].total / buckets[key].count),
+      latency: Number((buckets[key].total / buckets[key].count).toFixed(2)),
     }));
 };

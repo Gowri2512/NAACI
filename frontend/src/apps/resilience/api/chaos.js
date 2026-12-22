@@ -2,11 +2,11 @@ import { API_BASE_URL } from '../../../config';
 import { strategyInfo } from './bandit';
 
 const SUMMARY_URL = `${API_BASE_URL}/resilience/summary`;
-const BREAK_URL = `${API_BASE_URL}/resilience/break`;
+const REAL_FAILURE_URL = `${API_BASE_URL}/resilience/crash`;
 
 // ---------- Healing summary ----------
-export const fetchSummary = async () => {
-  const response = await fetch(SUMMARY_URL);
+export const fetchSummary = async (signal) => {
+  const response = await fetch(SUMMARY_URL, { signal });
   if (!response.ok) throw new Error(`Summary API returned ${response.status}`);
   const data = await response.json();
   if (!data || typeof data !== 'object') {
@@ -46,14 +46,30 @@ export class BreakError extends Error {
   }
 }
 
-// Asks the backend to crash one service. No login needed.
-// -> { target, nextAllowedIn }
+const parseCooldown = (...values) => {
+  for (const value of values) {
+    if (value == null || value === '') continue;
+    const seconds = Number(value);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
+  }
+  return 45;
+};
+
+// Requests a controlled local service failure. An authorized operator login is required.
+// -> { target, requestId, nextAllowedIn }
 export const triggerBreak = async () => {
   let response;
   try {
-    response = await fetch(BREAK_URL, { method: 'POST' });
+    const token = localStorage.getItem('token');
+    response = await fetch(REAL_FAILURE_URL, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
   } catch {
-    throw new BreakError('Could not reach the server.');
+    throw new BreakError(
+      'Request outcome is unknown. Check the Thought Stream before trying again.',
+      45
+    );
   }
 
   let data = null;
@@ -65,13 +81,12 @@ export const triggerBreak = async () => {
 
   // 429 = still cooling down from the last crash
   if (response.status === 429) {
-    const wait = Number(
-      data?.retry_after_seconds ??
-        data?.detail?.retry_after_seconds ??
-        response.headers.get('Retry-After') ??
-        45
+    const seconds = parseCooldown(
+      data?.next_allowed_in_seconds,
+      data?.retry_after_seconds,
+      data?.detail?.retry_after_seconds,
+      response.headers.get('Retry-After')
     );
-    const seconds = Math.max(1, Math.ceil(wait));
     return Promise.reject(
       new BreakError(`Cooling down. Try again in ${seconds} seconds.`, seconds)
     );
@@ -82,8 +97,23 @@ export const triggerBreak = async () => {
     throw new BreakError(detail || `The server returned ${response.status}.`);
   }
 
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new BreakError('The server returned an invalid failure response.');
+  }
+
+  if (data.status !== 'crash_accepted') {
+    throw new BreakError('The host controller did not accept the crash request.');
+  }
+
+  const target = typeof data.target === 'string' ? data.target.trim() : '';
+  const requestId = typeof data.request_id === 'string' ? data.request_id.trim() : '';
+  if (!target || !requestId) {
+    throw new BreakError('The server returned an invalid crash-acceptance response.');
+  }
+
   return {
-    target: data?.target ?? 'a service',
-    nextAllowedIn: Number(data?.next_allowed_in_seconds ?? 45),
+    target,
+    requestId,
+    nextAllowedIn: parseCooldown(data.next_allowed_in_seconds),
   };
 };

@@ -119,19 +119,8 @@ def verify(token: str):
         "user_id": payload.get("user_id")
     }
 
-# Global crash flag
-is_crashed = False
-
-@app.api_route("/crash", methods=["GET", "POST"])
-def crash_service():
-    print("CHAOS: terminating auth_service process", flush=True)
-    os._exit(1)
-
-@app.api_route("/recover", methods=["GET", "POST"])
-def recover_service():
-    return {"status": "service recovered"}
-
-# Modify health check to respect crash flag
+# Real crash endpoints disabled.
+# Health status will be managed by the controlled resilience simulation.
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "service": "auth_service", "version": "2.0-real"}

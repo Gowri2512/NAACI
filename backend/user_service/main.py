@@ -191,22 +191,5 @@ def delete_alert(alert_id: int, db: Session = Depends(get_db)):
     db.commit()
     return {"message": "Alert deleted"}
 
-# Global crash flag
-is_crashed = False
-
-@app.api_route("/crash", methods=["GET", "POST"])
-def crash_service():
-    print("CHAOS: terminating user_service process", flush=True)
-    os._exit(1)
-
-@app.api_route("/recover", methods=["GET", "POST"])
-def recover_service():
-    return {"status": "service recovered"}
-
-# Modify health check to respect crash flag
-@app.get("/health")
-def health_check():
-    return {"status": "healthy", "service": "user_service", "version": "2.0-real"}
-
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8002)

@@ -5,6 +5,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import httpx
 import uvicorn
 import os
+import random
 from dotenv import load_dotenv
 from jose import JWTError, jwt
 import time
@@ -237,13 +238,25 @@ async def get_resilience_summary():
         "GET", f"{DATA_URL}/data/resilience/summary", "Data service", timeout=10,
     )
 
+
 BREAK_COOLDOWN_SECONDS = 45
 _last_break = {"t": 0.0}
+SIMULATION_TARGETS = (
+    "api_gateway",
+    "auth_service",
+    "user_service",
+    "data_service",
+)
+SIMULATION_COOLDOWN_SECONDS = 45
+_last_simulation_failure = {"t": 0.0}
+REAL_FAILURE_COOLDOWN_SECONDS = 45
+_last_real_failure = {"t": 0.0}
 
 
 @app.post("/resilience/break")
 async def break_a_service():
-    """Crash user-service and record the outcome for the dashboard."""
+    """Trigger a controlled simulated failure for the dashboard."""
+
     if os.getenv("BREAK_ENABLED", "0") != "1":
         return JSONResponse(
             status_code=403,
@@ -252,6 +265,7 @@ async def break_a_service():
 
     now = time.time()
     wait = BREAK_COOLDOWN_SECONDS - (now - _last_break["t"])
+
     if wait > 0:
         return JSONResponse(
             status_code=429,
@@ -261,72 +275,227 @@ async def break_a_service():
             },
         )
 
-    _last_break["t"] = now
-    event_type = "crash_indeterminate"
-    detail = "Crash request outcome could not be confirmed"
+    event_type = "simulated_failure"
 
-    async with httpx.AsyncClient(timeout=3) as client:
-        # Check that the target was healthy before the crash request.
-        was_healthy = False
+    async with httpx.AsyncClient(timeout=5) as client:
         try:
-            health = await client.get(f"{USER_URL}/health")
-            was_healthy = health.status_code == 200
-        except httpx.RequestError:
-            pass
-
-        try:
-            response = await client.post(f"{USER_URL}/crash")
-            if response.status_code < 400:
-                event_type = "crash_triggered"
-                detail = "Crash endpoint returned a successful response"
-            else:
-                detail = f"Crash endpoint returned HTTP {response.status_code}"
-        except httpx.RequestError:
-            if was_healthy:
-                # The service's /crash handler terminates its own process.
-                event_type = "crash_triggered"
-                detail = "Crash request connection closed after a healthy pre-check; verify service restart"
-            else:
-                detail = "Crash request failed and the service was not confirmed healthy beforehand"
-
-        # Write the event to the Data Service.
-        try:
-            event_response = await client.post(
-                f"{DATA_URL}/data/resilience/events",
+            response = await client.post(
+                f"{DATA_URL}/data/resilience/simulate-failure",
                 headers={
                     "X-Internal-Event-Token": os.getenv(
                         "INTERNAL_EVENT_TOKEN", ""
                     )
                 },
-                json={
-                    "service_name": "user_service",
-                    "event_type": event_type,
-                    "strategy": None,
-                    "detail": detail,
-                },
+                json={"service_name": "user_service"},
             )
-            event_response.raise_for_status()
-        except (httpx.HTTPError, httpx.RequestError) as exc:
-            print(f"Failed to record manual crash event: {exc}", flush=True)
+            response.raise_for_status()
+
+        except httpx.HTTPStatusError as exc:
+            return JSONResponse(
+                status_code=exc.response.status_code,
+                content={"detail": "Simulation request was rejected"},
+            )
+
+        except httpx.RequestError:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Data Service is unavailable"},
+            )
+
+    _last_break["t"] = now
 
     return {
-        "status": "crash_sent",
+        "status": "simulation_started",
         "target": "user_service",
         "event_type": event_type,
         "next_allowed_in_seconds": BREAK_COOLDOWN_SECONDS,
     }
 
 
-# ─── Chaos / Recovery ───────────────────────────────────────────────────────────
+@app.post("/resilience/simulate-failure")
+async def simulate_service_failure():
+    """Trigger a controlled failure simulation through the Data Service."""
 
-@app.api_route("/crash", methods=["GET", "POST"])
-def crash_service():
-    print("CHAOS: terminating api_gateway process", flush=True)
-    os._exit(1)
+    if os.getenv("SIMULATION_ENABLED", "0") != "1":
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Failure simulation is disabled"},
+        )
 
-@app.api_route("/recover", methods=["GET", "POST"])
-def recover_service():
-    return {"status": "service recovered"}
+    now = time.time()
+    wait = SIMULATION_COOLDOWN_SECONDS - (now - _last_simulation_failure["t"])
+
+    if wait > 0:
+        retry_after = int(wait) + 1
+        return JSONResponse(
+            status_code=429,
+            content={
+                "status": "cooldown",
+                "event_type": "simulated_failure",
+                "next_allowed_in_seconds": retry_after,
+                "retry_after_seconds": retry_after,
+                "detail": "Cooldown active",
+            },
+        )
+
+    target = random.choice(SIMULATION_TARGETS)
+
+    async with httpx.AsyncClient(timeout=5) as client:
+        try:
+            response = await client.post(
+                f"{DATA_URL}/data/resilience/simulate-failure",
+                headers={
+                    "X-Internal-Event-Token": os.getenv(
+                        "INTERNAL_EVENT_TOKEN", ""
+                    )
+                },
+                json={"service_name": target},
+            )
+            response.raise_for_status()
+
+        except httpx.TimeoutException:
+            return JSONResponse(
+                status_code=504,
+                content={"detail": "Data Service timed out"},
+            )
+
+        except httpx.HTTPStatusError as exc:
+            return JSONResponse(
+                status_code=exc.response.status_code,
+                content={"detail": "Simulation request was rejected"},
+            )
+
+        except httpx.RequestError:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Data Service is unavailable"},
+            )
+
+    _last_simulation_failure["t"] = time.time()
+
+    return {
+        "status": "simulation_started",
+        "target": target,
+        "event_type": "simulated_failure",
+        "next_allowed_in_seconds": SIMULATION_COOLDOWN_SECONDS,
+    }
+
+
+@app.post("/resilience/crash")
+async def trigger_real_service_failure(user=Depends(verify_token)):
+    if (
+        os.getenv("REAL_CHAOS_ENABLED", "0") != "1"
+        or os.getenv("BREAK_ENABLED", "0") != "0"
+    ):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Real chaos is disabled or the legacy break gate is not safely disabled"},
+        )
+
+    operator_emails = {
+        email.strip().lower()
+        for email in os.getenv("CHAOS_OPERATOR_EMAILS", "").split(",")
+        if email.strip()
+    }
+    if not operator_emails or str(user.get("sub", "")).lower() not in operator_emails:
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "Not authorized to trigger real chaos"},
+        )
+
+    now = time.time()
+    wait = REAL_FAILURE_COOLDOWN_SECONDS - (now - _last_real_failure["t"])
+    if wait > 0:
+        retry_after = int(wait) + 1
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "Cooldown active",
+                "retry_after_seconds": retry_after,
+                "next_allowed_in_seconds": retry_after,
+            },
+        )
+
+    target = "user_service"
+    controller_port = os.getenv("CHAOS_CONTROLLER_PORT", "8765")
+    controller_url = os.getenv(
+        "CHAOS_CONTROLLER_URL",
+        f"http://host.docker.internal:{controller_port}",
+    ).rstrip("/")
+
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.post(
+                f"{controller_url}/trigger",
+                headers={
+                    "X-Internal-Event-Token": os.getenv(
+                        "INTERNAL_EVENT_TOKEN", ""
+                    )
+                },
+                json={"service_name": target},
+            )
+            response.raise_for_status()
+            result = response.json()
+    except httpx.TimeoutException:
+        return JSONResponse(
+            status_code=504,
+            content={"detail": "Local chaos controller timed out"},
+        )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 429:
+            try:
+                cooldown_body = exc.response.json()
+            except ValueError:
+                cooldown_body = {}
+            try:
+                retry_after = max(
+                    1,
+                    int(cooldown_body.get("next_allowed_in_seconds", 45)),
+                )
+            except (TypeError, ValueError):
+                retry_after = 45
+            return JSONResponse(
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+                content={
+                    "detail": "Cooldown active",
+                    "next_allowed_in_seconds": retry_after,
+                    "retry_after_seconds": retry_after,
+                },
+            )
+        return JSONResponse(
+            status_code=exc.response.status_code,
+            content={"detail": "Local chaos controller rejected the request"},
+        )
+    except (httpx.RequestError, ValueError):
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Local chaos controller is unavailable"},
+        )
+
+    if (
+        not isinstance(result, dict)
+        or result.get("status") != "crash_accepted"
+        or result.get("target") != target
+        or not isinstance(result.get("request_id"), str)
+        or not result.get("request_id")
+    ):
+        return JSONResponse(
+            status_code=502,
+            content={"detail": "Local chaos controller did not accept the crash request"},
+        )
+
+    _last_real_failure["t"] = time.time()
+    return JSONResponse(
+        status_code=202,
+        content={
+            "status": result["status"],
+            "target": target,
+            "request_id": result["request_id"],
+            "event_type": result.get("event_type", "crash_accepted"),
+            "next_allowed_in_seconds": REAL_FAILURE_COOLDOWN_SECONDS,
+        },
+    )
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

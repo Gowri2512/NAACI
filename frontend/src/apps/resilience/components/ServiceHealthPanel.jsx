@@ -1,7 +1,21 @@
 import { LineChart, Line, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import './ServiceHealthPanel.css';
 
-const STATE_TEXT = { healthy: 'HEALTHY', down: 'DOWN', unknown: 'NO DATA' };
+const STATE_TEXT = {
+  healthy: 'LIVE',
+  down: 'UNHEALTHY',
+  stale: 'STALE',
+  unknown: 'UNKNOWN',
+};
+
+const overallFreshness = (cards) => {
+  if (!cards.length) return 'unknown';
+  if (cards.some((card) => card.freshness === 'unhealthy')) return 'unhealthy';
+  if (cards.some((card) => card.freshness === 'stale')) return 'stale';
+  if (cards.every((card) => card.freshness === 'live')) return 'live';
+  if (cards.some((card) => card.freshness === 'live')) return 'partial';
+  return 'unknown';
+};
 
 // The small hover box on each mini-graph
 function MiniTooltip({ active, payload }) {
@@ -11,7 +25,7 @@ function MiniTooltip({ active, payload }) {
     <div className="health-tooltip">
       <span>{point.time}</span>
       <strong>
-        {point.latency != null ? `${Math.round(point.latency)} ms` : 'no response'}
+        {point.latency != null ? `${point.latency.toFixed(2)} ms` : 'no response'}
       </strong>
     </div>
   );
@@ -34,7 +48,12 @@ function HealthCard({ card }) {
 
         {card.latency != null ? (
           <p className="health-latency">
-            {Math.round(card.latency)}
+            {card.latency.toFixed(2)}
+            <span className="health-unit"> ms</span>
+          </p>
+        ) : card.freshness === 'stale' && card.lastKnownLatency != null ? (
+          <p className="health-latency none stale">
+            Last {card.lastKnownLatency.toFixed(2)}
             <span className="health-unit"> ms</span>
           </p>
         ) : (
@@ -69,7 +88,11 @@ function HealthCard({ card }) {
         </div>
 
         <p className="health-checked">
-          {card.checkedAt ? `Last check ${card.checkedAt}` : 'No readings yet'}
+          {card.checkedAt
+            ? `Last reading ${card.checkedAt}${
+              card.freshness === 'stale' ? ` · last status ${card.rawStatus}` : ''
+            }`
+            : 'No readings yet'}
         </p>
       </div>
     </div>
@@ -77,12 +100,21 @@ function HealthCard({ card }) {
 }
 
 function ServiceHealthPanel({ cards }) {
+  const freshness = overallFreshness(cards);
+  const freshnessLabel = {
+    live: 'LIVE',
+    partial: 'PARTIAL',
+    stale: 'STALE',
+    unknown: 'UNKNOWN',
+    unhealthy: 'UNHEALTHY',
+  }[freshness];
+
   return (
     <section className="health-section">
       <div className="health-header">
         <h2 className="health-title">Service Monitoring</h2>
-        <span className="health-live">
-          <span className="health-live-dot" /> LIVE
+        <span className={`health-live ${freshness}`}>
+          <span className="health-live-dot" /> {freshnessLabel}
         </span>
       </div>
       <p className="health-subtitle">

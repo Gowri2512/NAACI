@@ -5,6 +5,7 @@ const statusColor = {
   healthy: '#22c55e',
   healing: '#eab308',
   crashed: '#ef4444',
+  unknown: '#5a7ba8',
 };
 
 const serviceIcons = {

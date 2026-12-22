@@ -1,166 +1,236 @@
-import requests
-import time
+import math
 import os
-import sys
 import subprocess
-from datetime import datetime
+import time
+from pathlib import Path
 
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import requests
+
 from database.events_db import log_event
 
-LOG_FILE = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    '..', 'logs', 'events.log'
-)
 
-SERVICE_URLS = {
-    "auth_service": "https://auth-service.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io",
-    "user_service": "https://user-service.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io",
-    "data_service": "https://data-service.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io",
-    "api_gateway":  "https://api-gateway.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io",
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+COMPOSE_FILE = PROJECT_ROOT / "backend" / "docker-compose.yml"
+COMPOSE_PROJECT_NAME = "backend"
+
+SERVICE_HEALTH_URLS = {
+    "api_gateway": "http://localhost:8000/health",
+    "auth_service": "http://localhost:8001/health",
+    "user_service": "http://localhost:8002/health",
+    "data_service": "http://localhost:8003/health",
 }
 
-AZURE_RESOURCE_GROUP = os.getenv("AZURE_RESOURCE_GROUP", "naaci-market")
-AZ_CLI = "az.cmd" if os.name == "nt" else "az"
-AZURE_APP_NAMES = {name: name.replace("_", "-") for name in SERVICE_URLS}
+SERVICE_NAMES = set(SERVICE_HEALTH_URLS)
+STRATEGIES = {"RESTART", "STOP_START", "RECREATE"}
+DEFAULT_RECOVERY_TIMEOUT_SECONDS = 60.0
+MIN_RECOVERY_TIMEOUT_SECONDS = 0.01
+MAX_RECOVERY_TIMEOUT_SECONDS = 300.0
+HEALTH_PROBE_TIMEOUT_SECONDS = 2.0
+HEALTH_POLL_INTERVAL_SECONDS = 1.0
+MIN_HEALTH_POLL_BUDGET_SECONDS = 0.001
+
+
+def validate_recovery_timeout(value):
+    """Require a finite recovery timeout in [0.01, 300] seconds."""
+    if value is None:
+        return DEFAULT_RECOVERY_TIMEOUT_SECONDS
+
+    try:
+        timeout = float(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(
+            "RECOVERY_TIMEOUT_SECONDS must be a finite number from 0.01 "
+            "through 300 seconds"
+        ) from None
+
+    if (
+        not math.isfinite(timeout)
+        or timeout < MIN_RECOVERY_TIMEOUT_SECONDS
+        or timeout > MAX_RECOVERY_TIMEOUT_SECONDS
+    ):
+        raise ValueError(
+            "RECOVERY_TIMEOUT_SECONDS must be a finite number from 0.01 "
+            "through 300 seconds"
+        )
+
+    return timeout
+
+
+def health_response_is_healthy(response, service_name):
+    if service_name not in SERVICE_NAMES:
+        return False
+
+    try:
+        if not 200 <= response.status_code < 300:
+            return False
+        response.raise_for_status()
+        payload = response.json()
+    except (requests.RequestException, ValueError):
+        return False
+
+    return (
+        isinstance(payload, dict)
+        and payload.get("status") == "healthy"
+        and payload.get("service") == service_name
+    )
 
 
 def log_line(message):
-    timestamp = datetime.now().strftime("%H:%M:%S")
-    formatted = f"[HEALER] [{timestamp}] {message}"
-    print(formatted)
-    os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
-    with open(LOG_FILE, 'a') as f:
-        f.write(formatted + '\n')
+    print(f"[HEALER] {message}", flush=True)
 
 
-def _run_az(args, retries=1):
-    last_error = None
-    for attempt in range(retries + 1):
-        try:
-            return subprocess.run(
-                [AZ_CLI] + args,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-        
-        except subprocess.CalledProcessError as e:
-            last_error = e
-            log_line(
-                f"Azure CLI failed (exit code {e.returncode}). "
-                f"Command: {' '.join(e.cmd)}. "
-                f"Error: {(e.stderr or e.stdout or str(e)).strip()}"
-            )
-            if attempt < retries:
-                time.sleep(2)
-    raise last_error
+def run_compose_command(action, service_name, timeout=60):
+    if service_name not in SERVICE_NAMES:
+        return False, "Unknown Compose service"
 
-def _get_latest_revision(azure_name):
-    return _run_az([
-        "containerapp", "show",
-        "--name", azure_name,
-        "--resource-group", AZURE_RESOURCE_GROUP,
-        "--query", "properties.latestRevisionName",
-        "--output", "tsv",
-    ]).stdout.strip()
+    operations = {
+        "kill": ["kill", "--signal", "SIGKILL", service_name],
+        "restart": ["restart", service_name],
+        "stop": ["stop", service_name],
+        "start": ["start", service_name],
+        "recreate": ["up", "-d", "--no-deps", "--force-recreate", service_name],
+    }
+    operation = operations.get(action)
+    if operation is None:
+        return False, "Unknown Compose operation"
 
+    command = [
+        "docker",
+        "compose",
+        "--project-name",
+        COMPOSE_PROJECT_NAME,
+        "-f",
+        str(COMPOSE_FILE),
+        *operation,
+    ]
+    command_env = os.environ.copy()
+    command_env["COMPOSE_PROJECT_NAME"] = COMPOSE_PROJECT_NAME
+    try:
+        result = subprocess.run(
+            command,
+            cwd=str(PROJECT_ROOT),
+            env=command_env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"Docker Compose command failed: {type(exc).__name__}"
 
-def _do_restart(azure_name, revision):
-    _run_az([
-        "containerapp", "revision", "restart",
-        "--name", azure_name,
-        "--resource-group", AZURE_RESOURCE_GROUP,
-        "--revision", revision,
-        "--only-show-errors",
-    ])
-    return revision
-
-
-def _do_stop_start(azure_name, revision):
-    _run_az([
-        "containerapp", "revision", "deactivate",
-        "--name", azure_name,
-        "--resource-group", AZURE_RESOURCE_GROUP,
-        "--revision", revision,
-        "--only-show-errors",
-    ])
-    time.sleep(0.5)
-    _run_az([
-        "containerapp", "revision", "activate",
-        "--name", azure_name,
-        "--resource-group", AZURE_RESOURCE_GROUP,
-        "--revision", revision,
-        "--only-show-errors",
-    ])
-    return revision
+    if result.returncode != 0:
+        return False, "Docker Compose returned a non-zero status"
+    return True, ""
 
 
-def _do_recreate(azure_name, revision):
-    new_suffix = f"realcrash{int(time.time())}"
-    _run_az([
-        "containerapp", "update",
-        "--name", azure_name,
-        "--resource-group", AZURE_RESOURCE_GROUP,
-        "--revision-suffix", new_suffix,
-        "--set-env-vars", f"HEAL_TRIGGER={new_suffix}",
-        "--only-show-errors",
-    ])
-    return f"{azure_name}--{new_suffix}"
-
-
-STRATEGY_HANDLERS = {
-    "RESTART": _do_restart,
-    "STOP_START": _do_stop_start,
-    "RECREATE": _do_recreate,
-}
-
-
-def heal_service(name, event_id=None, strategy="RESTART"):
-    url = SERVICE_URLS.get(name)
-    azure_name = AZURE_APP_NAMES.get(name)
+def service_is_healthy(name, timeout=HEALTH_PROBE_TIMEOUT_SECONDS):
+    url = SERVICE_HEALTH_URLS.get(name)
     if not url:
-        log_line(f"Unknown service: {name}")
-        return False, 0
-
-    handler = STRATEGY_HANDLERS.get(strategy)
-    if handler is None:
-        log_line(f"Unknown strategy '{strategy}' — falling back to RESTART")
-        handler = _do_restart
-
-    log_line(f"Attempting to heal {name} using strategy: {strategy}")
-    log_event(name, "heal_attempt", strategy=strategy)
-    start = time.time()
+        return False
 
     try:
-        revision = _get_latest_revision(azure_name)
-        applied_revision = handler(azure_name, revision)
-        log_line(f"{strategy} applied for {name} — revision: {applied_revision}")
+        response = requests.get(url, timeout=timeout)
+    except requests.RequestException:
+        return False
 
-        deadline = time.time() + 60
-        while time.time() < deadline:
-            try:
-                response = requests.get(f"{url}/health", timeout=5)
-                if response.ok and response.json().get("status") == "healthy":
-                    recovery_time = round(time.time() - start, 2)
-                    log_line(f"Successfully healed {name} in {recovery_time}s ({strategy})")
-                    log_event(
-                        name, "heal_success", strategy=strategy,
-                        recovery_time_seconds=recovery_time,
-                        detail=f"revision={applied_revision}"
-                    )
-                    return True, recovery_time
-            except requests.RequestException:
-                pass
-            time.sleep(3)
+    return health_response_is_healthy(response, name)
 
-        raise RuntimeError("service did not become healthy within 60 seconds")
-    except Exception as e:
-        recovery_time = round(time.time() - start, 2)
-        log_line(f"Healing failed for {name} using {strategy}: {str(e)}")
-        log_event(
-            name, "heal_failed", strategy=strategy,
-            recovery_time_seconds=recovery_time,
-            detail=str(e)[:500]
+
+def _log_deadline_expired(name, stage):
+    log_line(f"Recovery deadline expired for {name} during {stage}")
+
+
+def _wait_for_healthy(name, deadline):
+    """Poll within a monotonic budget; Requests timeouts are not total-call deadlines."""
+
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= MIN_HEALTH_POLL_BUDGET_SECONDS:
+            if remaining <= 0:
+                _log_deadline_expired(name, "health polling")
+            return False
+
+        healthy = service_is_healthy(
+            name,
+            timeout=min(HEALTH_PROBE_TIMEOUT_SECONDS, remaining),
         )
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _log_deadline_expired(name, "health polling")
+            return False
+        if healthy:
+            return True
+
+        if remaining <= MIN_HEALTH_POLL_BUDGET_SECONDS:
+            return False
+        time.sleep(min(HEALTH_POLL_INTERVAL_SECONDS, remaining))
+
+
+def heal_service(name, event_id=None, strategy="RESTART", outage_started_at=None):
+    if name not in SERVICE_NAMES:
+        log_line(f"Unknown Compose service: {name}")
+        return False, 0
+
+    if strategy not in STRATEGIES:
+        log_line(f"Unknown recovery strategy: {strategy}")
+        return False, 0
+
+    try:
+        recovery_timeout = validate_recovery_timeout(
+            os.getenv("RECOVERY_TIMEOUT_SECONDS")
+        )
+    except ValueError as exc:
+        log_line(f"Invalid recovery timeout configuration: {exc}")
+        return False, 0
+
+    deadline = time.monotonic() + recovery_timeout
+    started_at = (
+        outage_started_at
+        if outage_started_at is not None
+        else time.perf_counter()
+    )
+    log_event(
+        name,
+        "heal_attempt",
+        strategy=strategy,
+        detail=f"Docker Compose {strategy} recovery attempt started",
+    )
+    log_line(f"Applying {strategy} to Compose service {name}")
+
+    if strategy == "RESTART":
+        operations = ["restart"]
+    elif strategy == "STOP_START":
+        operations = ["stop", "start"]
+    else:
+        operations = ["recreate"]
+
+    for operation in operations:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _log_deadline_expired(name, f"before Compose {operation}")
+            recovery_time = round(time.perf_counter() - started_at, 2)
+            return False, recovery_time
+
+        success, _ = run_compose_command(
+            operation,
+            name,
+            timeout=min(60.0, remaining),
+        )
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _log_deadline_expired(name, f"during Compose {operation}")
+            recovery_time = round(time.perf_counter() - started_at, 2)
+            return False, recovery_time
+        if not success:
+            recovery_time = round(time.perf_counter() - started_at, 2)
+            log_line(f"{strategy} failed for {name}")
+            return False, recovery_time
+
+    if not _wait_for_healthy(name, deadline):
+        recovery_time = round(time.perf_counter() - started_at, 2)
+        log_line(f"{name} did not become healthy after {strategy}")
         return False, recovery_time
+
+    recovery_time = round(time.perf_counter() - started_at, 2)
+    log_line(f"{name} recovered with {strategy} in {recovery_time}s")
+    return True, recovery_time

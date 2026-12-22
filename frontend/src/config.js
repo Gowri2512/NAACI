@@ -1,6 +1,5 @@
 // The ONE place the backend address is written.
-// To change it without editing code, create a file named frontend/.env.production
-// containing one line:  VITE_API_URL=https://the-new-gateway-address
+// Override with VITE_API_URL when the frontend should use a different gateway.
 const DEFAULT_API_URL =
   'https://api-gateway.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io';
 

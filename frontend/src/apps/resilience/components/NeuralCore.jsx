@@ -34,6 +34,7 @@ const statusColor = {
   healthy: '#22c55e',
   healing: '#eab308',
   crashed: '#ef4444',
+  unknown: '#5a7ba8',
 };
 
 const nodeConfig = [
@@ -51,7 +52,9 @@ function NeuralCore({ services }) {
     return () => clearInterval(interval);
   }, []);
 
-  const alertCount = services.filter((s) => s.status !== 'healthy').length;
+  const alertCount = services.filter(
+    (s) => s.status === 'healing' || s.status === 'crashed'
+  ).length;
   const formattedTime = time.toLocaleTimeString('en-US', {
     hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit',
   });

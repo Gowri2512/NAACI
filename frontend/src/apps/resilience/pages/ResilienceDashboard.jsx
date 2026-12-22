@@ -23,8 +23,7 @@ import ScrollReveal from '../../../shared/components/ScrollReveal';
 import PageLink from '../../../shared/components/PageLink';
 import './ResilienceDashboard.css';
 
-const REFRESH_MS = 5000; // events and health: every 5 seconds
-const SLOW_REFRESH_MS = 10000; // bandit and summary: every 10 seconds
+const REFRESH_MS = 5000;
 
 // Small helper for status messages
 function PanelMessage({ children }) {
@@ -40,99 +39,85 @@ function ResilienceDashboard() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
+  const [freshnessNow, setFreshnessNow] = useState(() => Date.now());
 
   // The crash button only appears when the address ends in ?demo=1
   const showDemoControls =
     new URLSearchParams(window.location.search).get('demo') === '1';
 
-  // Events and health: fetch once, then every 5 seconds
+  // Fetch again after the previous cycle finishes so slow responses cannot overlap.
   useEffect(() => {
     let cancelled = false;
+    let timeoutId;
+    const controller = new AbortController();
 
     const load = async () => {
-      // Two requests at once. If one fails, the other still works.
-      const [eventsResult, healthResult] = await Promise.allSettled([
-        fetchResilienceEvents(),
-        fetchHealth(),
+      const results = await Promise.allSettled([
+        fetchResilienceEvents(controller.signal),
+        fetchHealth(controller.signal),
+        fetchBandit(controller.signal),
+        fetchSummary(controller.signal),
       ]);
       if (cancelled) return;
 
+      const [eventsResult, healthResult, banditResult, summaryResult] = results;
       if (eventsResult.status === 'fulfilled') setRawEvents(eventsResult.value);
       if (healthResult.status === 'fulfilled') setHealth(healthResult.value);
+      if (banditResult.status === 'fulfilled') setBandit(banditResult.value);
+      if (summaryResult.status === 'fulfilled') setSummary(buildSummary(summaryResult.value));
 
-      setOffline(eventsResult.status === 'rejected');
+      setOffline(results.some((result) => result.status === 'rejected'));
       setLoading(false);
+      timeoutId = window.setTimeout(load, REFRESH_MS);
     };
 
     load();
-    const interval = setInterval(load, REFRESH_MS);
 
-    // Cleanup: stop the timer when the user leaves the page
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
   }, []);
 
-  // Bandit data: its own timer, every 10 seconds
   useEffect(() => {
-    let cancelled = false;
-
-    const loadBandit = async () => {
-      try {
-        const data = await fetchBandit();
-        if (!cancelled) setBandit(data);
-      } catch (err) {
-        // keep showing the last data we got
-      }
-    };
-
-    loadBandit();
-    const interval = setInterval(loadBandit, SLOW_REFRESH_MS);
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, []);
-
-  // Healing summary: its own timer, every 10 seconds
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadSummary = async () => {
-      try {
-        const data = await fetchSummary();
-        if (!cancelled) setSummary(buildSummary(data));
-      } catch (err) {
-        // not available (yet): the summary panel simply stays hidden
-      }
-    };
-
-    loadSummary();
-    const interval = setInterval(loadSummary, SLOW_REFRESH_MS);
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
+    const interval = window.setInterval(
+      () => setFreshnessNow(Date.now()),
+      REFRESH_MS
+    );
+    return () => window.clearInterval(interval);
   }, []);
 
   // Turn the raw API data into the shapes the components expect
   // (service status uses BOTH healing events and monitoring checks)
-  const services = useMemo(() => buildServices(rawEvents, health), [rawEvents, health]);
+  const services = useMemo(
+    () => buildServices(rawEvents, health, freshnessNow),
+    [rawEvents, health, freshnessNow]
+  );
   const eventLog = useMemo(() => buildEventLog(rawEvents), [rawEvents]);
   const recoveryHistory = useMemo(() => buildRecoveryHistory(rawEvents), [rawEvents]);
-  const healthCards = useMemo(() => (health ? buildHealthCards(health) : []), [health]);
+  const healthCards = useMemo(
+    () => (health ? buildHealthCards(health, freshnessNow) : []),
+    [health, freshnessNow]
+  );
   const latencySeries = useMemo(() => (health ? buildLatencySeries(health) : []), [health]);
   const banditScores = useMemo(() => (bandit ? buildBanditScores(bandit) : []), [bandit]);
 
   const healthRatio = useMemo(() => {
-    const healthyCount = services.filter((s) => s.status === 'healthy').length;
-    return healthyCount / services.length;
+    const knownServices = services.filter((service) => service.status !== 'unknown');
+    if (knownServices.length === 0) return null;
+    const healthyCount = knownServices.filter((service) => service.status === 'healthy').length;
+    return healthyCount / knownServices.length;
   }, [services]);
 
-  const auraColor = healthRatio >= 0.75 ? '#3fb950' : healthRatio >= 0.4 ? '#d29922' : '#f85149';
+  const auraColor =
+    healthRatio == null
+      ? '#5a7ba8'
+      : healthRatio >= 0.75
+        ? '#3fb950'
+        : healthRatio >= 0.4
+          ? '#d29922'
+          : '#f85149';
 
   // (Early returns must come AFTER all the hooks above)
   if (loading) {
@@ -140,15 +125,6 @@ function ResilienceDashboard() {
       <div className="resilience-page">
         <PageLink to="/dashboard" align="left" flush>← Go to Dashboard</PageLink>
         <PanelMessage>Connecting to the resilience feed...</PanelMessage>
-      </div>
-    );
-  }
-
-  if (offline && rawEvents.length === 0) {
-    return (
-      <div className="resilience-page">
-        <PageLink to="/dashboard" align="left" flush>← Go to Dashboard</PageLink>
-        <PanelMessage>Could not reach the resilience feed. Retrying every 5 seconds...</PanelMessage>
       </div>
     );
   }
@@ -163,7 +139,10 @@ function ResilienceDashboard() {
       <PageLink to="/dashboard" align="left" flush>← Go to Dashboard</PageLink>
 
       {offline && (
-        <PanelMessage>Live feed unreachable. Showing the last data received.</PanelMessage>
+        <PanelMessage>
+          Some dashboard data is unavailable. Showing the last data received where possible;
+          retrying in 5 seconds.
+        </PanelMessage>
       )}
 
       <HUD services={services} />

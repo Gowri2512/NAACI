@@ -16,8 +16,8 @@ const formatTime = (timestamp) =>
   new Date(timestamp).toLocaleTimeString([], { hour12: false });
 
 // ---------- Fetch ----------
-export const fetchBandit = async () => {
-  const response = await fetch(BANDIT_URL);
+export const fetchBandit = async (signal) => {
+  const response = await fetch(BANDIT_URL, { signal });
   if (!response.ok) throw new Error(`Bandit API returned ${response.status}`);
   const data = await response.json();
   if (!data || !Array.isArray(data.strategies)) {

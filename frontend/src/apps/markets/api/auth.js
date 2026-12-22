@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'https://api-gateway.ambitiousbush-cb3ead78.centralindia.azurecontainerapps.io';
+import { API_BASE_URL } from '../../../config';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
