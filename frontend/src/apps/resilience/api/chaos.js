@@ -22,6 +22,7 @@ export const buildSummary = (data) => ({
   totalHeals: Number(data.total_heals ?? 0),
   failedHeals: Number(data.failed_heals ?? 0),
   avgRecovery: toNumberOrNull(data.avg_recovery_seconds),
+  avgHealingDuration: toNumberOrNull(data.avg_healing_duration_seconds),
   strategies: (Array.isArray(data.by_strategy) ? data.by_strategy : []).map((s) => {
     const info = strategyInfo(s.strategy);
     return {
@@ -30,6 +31,7 @@ export const buildSummary = (data) => ({
       color: info.color,
       count: Number(s.count ?? 0),
       avgRecovery: toNumberOrNull(s.avg_recovery_seconds),
+      avgHealingDuration: toNumberOrNull(s.avg_healing_duration_seconds),
     };
   }),
 });

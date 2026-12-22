@@ -497,6 +497,7 @@ def get_resilience_summary(db: Session = Depends(get_db)):
             HealingEvent.strategy,
             func.count(HealingEvent.id),
             func.avg(HealingEvent.recovery_time_seconds),
+            func.avg(HealingEvent.healing_duration_seconds),
         )
         .filter(HealingEvent.event_type == "heal_success")
         .group_by(HealingEvent.strategy)
@@ -506,9 +507,10 @@ def get_resilience_summary(db: Session = Depends(get_db)):
         {
             "strategy": strategy,
             "count": int(count),
-            "avg_recovery_seconds": round(float(avg), 1) if avg is not None else None,
+            "avg_recovery_seconds": round(float(avg_recovery), 1) if avg_recovery is not None else None,
+            "avg_healing_duration_seconds": round(float(avg_healing), 1) if avg_healing is not None else None,
         }
-        for strategy, count, avg in rows
+        for strategy, count, avg_recovery, avg_healing in rows
     ]
     total = sum(item["count"] for item in by_strategy)
     failed = (
@@ -521,11 +523,17 @@ def get_resilience_summary(db: Session = Depends(get_db)):
         .filter(HealingEvent.event_type == "heal_success")
         .scalar()
     )
+    overall_healing = (
+        db.query(func.avg(HealingEvent.healing_duration_seconds))
+        .filter(HealingEvent.event_type == "heal_success")
+        .scalar()
+    )
     last = db.query(func.max(HealingEvent.timestamp)).scalar()
     return {
         "total_heals": total,
         "failed_heals": int(failed),
         "avg_recovery_seconds": round(float(overall), 1) if overall is not None else None,
+        "avg_healing_duration_seconds": round(float(overall_healing), 1) if overall_healing is not None else None,
         "by_strategy": by_strategy,
         "last_event": _utc_isoformat(last),
     }

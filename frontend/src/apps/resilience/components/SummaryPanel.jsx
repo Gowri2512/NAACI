@@ -38,6 +38,13 @@ function SummaryPanel({ summary }) {
             {summary.avgRecovery != null && <span className="heal-unit"> s</span>}
           </p>
         </Frame>
+        <Frame>
+          <p className="heal-stat-label">Average healing execution</p>
+          <p className="heal-stat-value">
+            {summary.avgHealingDuration != null ? summary.avgHealingDuration.toFixed(1) : '\u2014'}
+            {summary.avgHealingDuration != null && <span className="heal-unit"> s</span>}
+          </p>
+        </Frame>
       </div>
 
       {summary.strategies.length > 0 && (
@@ -56,6 +63,11 @@ function SummaryPanel({ summary }) {
                 <span className="heal-strategy-meta">{s.count.toLocaleString()} heals</span>
                 <span className="heal-strategy-meta">
                   {s.avgRecovery != null ? `${s.avgRecovery.toFixed(1)} s average` : '—'}
+                </span>
+                <span className="heal-strategy-meta">
+                  {s.avgHealingDuration != null
+                    ? `${s.avgHealingDuration.toFixed(1)} s healing`
+                    : '\u2014'}
                 </span>
               </li>
             ))}
