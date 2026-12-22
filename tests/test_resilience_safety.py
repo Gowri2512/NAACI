@@ -938,6 +938,7 @@ class HealthCheckWriterTests(unittest.TestCase):
             "heal_attempt",
             strategy=None,
             recovery_time_seconds=None,
+            healing_duration_seconds=None,
             detail=None,
         )
 
@@ -993,6 +994,8 @@ class HealingEventWriterTests(unittest.TestCase):
                 "auth_service",
                 "heal_attempt",
                 strategy="RESTART",
+                recovery_time_seconds=12.4,
+                healing_duration_seconds=1.25,
                 detail="recovery started",
             )
         )
@@ -1009,6 +1012,8 @@ class HealingEventWriterTests(unittest.TestCase):
         self.assertEqual(event.service_name, "auth_service")
         self.assertEqual(event.event_type, "heal_attempt")
         self.assertEqual(event.strategy, "RESTART")
+        self.assertEqual(float(event.recovery_time_seconds), 12.4)
+        self.assertEqual(float(event.healing_duration_seconds), 1.25)
         self.assertEqual(event.detail, "recovery started")
         fallback.assert_not_called()
 
@@ -1124,7 +1129,12 @@ class HealingEventWriterTests(unittest.TestCase):
                 )
                 with patch("builtins.print") as output:
                     self.assertTrue(
-                        writer.submit("user_service", "heal_success")
+                        writer.submit(
+                            "user_service",
+                            "heal_success",
+                            recovery_time_seconds=30.0,
+                            healing_duration_seconds=3.5,
+                        )
                     )
                     result = writer.shutdown(2)
 
@@ -1136,6 +1146,8 @@ class HealingEventWriterTests(unittest.TestCase):
         self.assertEqual(record["record_type"], "healing_event")
         self.assertEqual(record["service_name"], "user_service")
         self.assertEqual(record["event_type"], "heal_success")
+        self.assertEqual(record["recovery_time_seconds"], 30.0)
+        self.assertEqual(record["healing_duration_seconds"], 3.5)
         self.assertEqual(session.rollback.call_count, 1)
         self.assertNotIn("sensitive test text", repr(output.call_args_list))
         session.close()
@@ -2725,9 +2737,13 @@ class RecoveryWorkerTests(unittest.TestCase):
             patch.object(monitor, "heal_service", return_value=(True, 1.0)) as heal,
             patch.object(monitor, "check_service_health", return_value=("healthy", 2.5)),
             patch.object(monitor, "update_score") as update_score,
-            patch.object(monitor, "log_event"),
+            patch.object(monitor, "log_event") as log_event,
             patch.object(monitor, "_persist_health_sample"),
-            patch.object(monitor.time, "perf_counter", side_effect=[1012.4, 1012.4]),
+            patch.object(
+                monitor.time,
+                "perf_counter",
+                side_effect=[1010.0, 1011.0, 1012.4, 1012.4],
+            ),
             patch.object(monitor.time, "monotonic", return_value=500.0),
         ):
             monitor._recovery_worker(self.service, "RESTART", outage_start)
@@ -2744,6 +2760,13 @@ class RecoveryWorkerTests(unittest.TestCase):
             service_name=self.service,
         )
         self.assertNotIn(self.service, monitor.active_failures)
+
+        success_event = next(
+            call for call in log_event.call_args_list
+            if call.kwargs.get("event_type") == "heal_success"
+        )
+        self.assertEqual(success_event.kwargs["recovery_time_seconds"], 12.4)
+        self.assertEqual(success_event.kwargs["healing_duration_seconds"], 1.0)
 
     def test_failed_attempt_updates_bandit_false_and_keeps_outage_timer(self):
         outage_start = 2000.0
@@ -2771,9 +2794,12 @@ class RecoveryWorkerTests(unittest.TestCase):
         )
         self.assertIn(self.service, monitor.active_failures)
         self.assertEqual(monitor.outage_started_at[self.service], outage_start)
-        self.assertTrue(
-            any(call.kwargs.get("event_type") == "heal_failed" for call in log_event.call_args_list)
+        failed_event = next(
+            call for call in log_event.call_args_list
+            if call.kwargs.get("event_type") == "heal_failed"
         )
+        self.assertEqual(failed_event.kwargs["recovery_time_seconds"], 5.0)
+        self.assertEqual(failed_event.kwargs["healing_duration_seconds"], 0.0)
 
     def test_only_one_worker_is_scheduled_for_a_service(self):
         monitor.active_failures.add(self.service)

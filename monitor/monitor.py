@@ -298,6 +298,7 @@ def log_event(
     event_type="monitor_info",
     strategy=None,
     recovery_time_seconds=None,
+    healing_duration_seconds=None,
 ):
     timestamp = datetime.now(timezone.utc).isoformat()
     formatted = f"[MONITOR] [{timestamp}] {message}"
@@ -316,6 +317,7 @@ def log_event(
         event_type,
         strategy=strategy,
         recovery_time_seconds=recovery_time_seconds,
+        healing_duration_seconds=healing_duration_seconds,
         detail=message,
     )
 
@@ -382,6 +384,7 @@ def _recovery_worker(name, strategy, outage_start):
 
 def _run_recovery(name, strategy, outage_start):
     operation_succeeded = False
+    healing_started_at = time.perf_counter()
     try:
         operation_succeeded, _ = heal_service(
             name,
@@ -393,6 +396,10 @@ def _run_recovery(name, strategy, outage_start):
             f"Recovery worker for {name} raised {type(exc).__name__}.",
             service_name=name,
             event_type="monitor_info",
+        )
+    finally:
+        healing_duration = round(
+            time.perf_counter() - healing_started_at, 2
         )
 
     try:
@@ -432,6 +439,7 @@ def _run_recovery(name, strategy, outage_start):
             event_type="heal_success",
             strategy=strategy,
             recovery_time_seconds=recovery_time,
+            healing_duration_seconds=healing_duration,
         )
     else:
         log_event(
@@ -441,6 +449,7 @@ def _run_recovery(name, strategy, outage_start):
             event_type="heal_failed",
             strategy=strategy,
             recovery_time_seconds=recovery_time,
+            healing_duration_seconds=healing_duration,
         )
 
     if final_status == "healthy":

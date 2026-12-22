@@ -98,6 +98,7 @@ class HealingEvent(Base):
     event_type = Column(String, nullable=False)
     strategy = Column(String, nullable=True)
     recovery_time_seconds = Column(Numeric, nullable=True)
+    healing_duration_seconds = Column(Numeric, nullable=True)
     detail = Column(String, nullable=True)
 
 
@@ -194,6 +195,7 @@ class HealingEventWriter:
                     event_type=record["event_type"],
                     strategy=record["strategy"],
                     recovery_time_seconds=record["recovery_time_seconds"],
+                    healing_duration_seconds=record["healing_duration_seconds"],
                     detail=record["detail"],
                 )
             )
@@ -295,13 +297,15 @@ class HealingEventWriter:
                         self._last_error_category = "worker_terminated_unexpectedly"
 
     def submit(self, service_name, event_type, strategy=None,
-               recovery_time_seconds=None, detail=None):
+               recovery_time_seconds=None, healing_duration_seconds=None,
+               detail=None):
         record = {
             "timestamp": datetime.now(timezone.utc),
             "service_name": service_name,
             "event_type": event_type,
             "strategy": strategy,
             "recovery_time_seconds": recovery_time_seconds,
+            "healing_duration_seconds": healing_duration_seconds,
             "detail": detail,
         }
 
@@ -386,7 +390,8 @@ _healing_event_writer = HealingEventWriter(
 )
 
 
-def log_event(service_name, event_type, strategy=None, recovery_time_seconds=None, detail=None):
+def log_event(service_name, event_type, strategy=None, recovery_time_seconds=None,
+              healing_duration_seconds=None, detail=None):
     """Queue a healing event without blocking monitor or healer work on the database."""
     try:
         return _healing_event_writer.submit(
@@ -394,6 +399,7 @@ def log_event(service_name, event_type, strategy=None, recovery_time_seconds=Non
             event_type,
             strategy=strategy,
             recovery_time_seconds=recovery_time_seconds,
+            healing_duration_seconds=healing_duration_seconds,
             detail=detail,
         )
     except Exception as exc:

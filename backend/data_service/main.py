@@ -439,6 +439,7 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
             "event_type": e.event_type,
             "strategy": e.strategy,
             "recovery_time_seconds": float(e.recovery_time_seconds) if e.recovery_time_seconds is not None else None,
+            "healing_duration_seconds": float(e.healing_duration_seconds) if e.healing_duration_seconds is not None else None,
             "detail": e.detail,
         }
         for e in events
@@ -470,6 +471,7 @@ def create_resilience_event(
         event_type=event_type,
         strategy=payload.get("strategy"),
         recovery_time_seconds=payload.get("recovery_time_seconds"),
+        healing_duration_seconds=payload.get("healing_duration_seconds"),
         detail=payload.get("detail"),
     )
 
@@ -481,6 +483,8 @@ def create_resilience_event(
         "id": event.id,
         "service_name": event.service_name,
         "event_type": event.event_type,
+        "recovery_time_seconds": float(event.recovery_time_seconds) if event.recovery_time_seconds is not None else None,
+        "healing_duration_seconds": float(event.healing_duration_seconds) if event.healing_duration_seconds is not None else None,
         "detail": event.detail,
     }
 

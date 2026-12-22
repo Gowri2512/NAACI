@@ -10,6 +10,7 @@ class HealingEvent(Base):
     event_type = Column(String, nullable=False)
     strategy = Column(String, nullable=True)
     recovery_time_seconds = Column(Numeric, nullable=True)
+    healing_duration_seconds = Column(Numeric, nullable=True)
     detail = Column(String, nullable=True)
 
 class BanditLog(Base):
