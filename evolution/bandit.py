@@ -2,10 +2,11 @@ import json
 import os
 import math
 import random
+import threading
 from collections import deque
 import sys
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from database.events_db import log_bandit_event
+from database.events_db import log_bandit_event, log_bandit_events
 
 SCORES_FILE = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
@@ -22,6 +23,15 @@ EXPLORATION_CONSTANT = 0.4   # controls how strongly uncertainty drives explorat
 HISTORY_WINDOW = 10          # how many recent outcomes count as "recent" for drift checks
 DRIFT_THRESHOLD = 0.25       # how far recent vs long-term can diverge before we call it drift
 MIN_EPSILON = 0.05          # small permanent exploration floor, never fully exploit-only
+_scores_lock = threading.RLock()
+
+
+def _print_status(message):
+    try:
+        print(message)
+    except UnicodeEncodeError:
+        ascii_message = message.encode("ascii", errors="backslashreplace").decode("ascii")
+        print(ascii_message)
 
 
 def load_scores():
@@ -75,6 +85,11 @@ def _detect_drift(strategy_data):
 
 
 def select_strategy():
+    with _scores_lock:
+        return _select_strategy_locked()
+
+
+def _select_strategy_locked():
     scores = load_scores()
     total_trials = sum(s["uses"] for s in scores.values()) or 1
 
@@ -82,29 +97,61 @@ def select_strategy():
     # so rarely-picked strategies still get a confidence record on each decision
     bonuses = {name: _confidence_bonus(data["uses"], total_trials)
                for name, data in scores.items()}
+    events = []
     for name, data in scores.items():
         b = bonuses[name]
-        log_bandit_event("ucb", name, data["score"], data["uses"],
-                         confidence_bonus=b if b != float("inf") else 999.0)
+        events.append({
+            "action": "ucb",
+            "strategy": name,
+            "score": data["score"],
+            "uses": data["uses"],
+            "confidence_bonus": b if b != float("inf") else 999.0,
+        })
 
     if random.random() < MIN_EPSILON:
         chosen = random.choice(list(scores.keys()))
-        print(f"[BANDIT] Random exploration floor — trying {chosen}")
-        log_bandit_event("select", chosen, scores[chosen]["score"], scores[chosen]["uses"])
-        return chosen
+        _print_status(f"[BANDIT] Random exploration floor - trying {chosen}")
+        selection_event = {
+            "action": "select",
+            "strategy": chosen,
+            "score": scores[chosen]["score"],
+            "uses": scores[chosen]["uses"],
+        }
+    else:
+        ucb_values = {
+            name: data["score"] + bonuses[name]
+            for name, data in scores.items()
+        }
+        chosen = max(ucb_values, key=ucb_values.get)
+        bonus_used = bonuses[chosen]
+        _print_status(f"[BANDIT] Selecting {chosen} "
+                      f"(score: {scores[chosen]['score']:.3f}, confidence bonus: {bonus_used:.3f})")
+        selection_event = {
+            "action": "select",
+            "strategy": chosen,
+            "score": scores[chosen]["score"],
+            "uses": scores[chosen]["uses"],
+            "confidence_bonus": (
+                bonus_used if bonus_used != float("inf") else 999.0
+            ),
+        }
 
-    ucb_values = {name: data["score"] + bonuses[name] for name, data in scores.items()}
-
-    best = max(ucb_values, key=ucb_values.get)
-    bonus_used = bonuses[best]
-    print(f"[BANDIT] Selecting {best} "
-          f"(score: {scores[best]['score']:.3f}, confidence bonus: {bonus_used:.3f})")
-    log_bandit_event("select", best, scores[best]["score"], scores[best]["uses"],
-                     confidence_bonus=bonus_used if bonus_used != float("inf") else 999.0)
-    return best
+    events.append(selection_event)
+    log_bandit_events(events)
+    return chosen
 
 
 def update_score(strategy, recovery_time, success, service_name="unknown"):
+    with _scores_lock:
+        return _update_score_locked(
+            strategy,
+            recovery_time,
+            success,
+            service_name,
+        )
+
+
+def _update_score_locked(strategy, recovery_time, success, service_name):
     scores = load_scores()
     if strategy not in scores:
         scores[strategy] = {"score": 0.5, "uses": 0, "total_time": 0.0, "wins": 0, "history": []}
@@ -135,22 +182,24 @@ def update_score(strategy, recovery_time, success, service_name="unknown"):
         # so the UCB confidence bonus grows again, pushing the bandit to
         # re-explore this strategy rather than trusting an outdated score.
         scores[strategy]["uses"] = max(1, scores[strategy]["uses"] // 2)
-        print(f"[BANDIT] Drift detected for {strategy} — recent performance diverges "
-              f"from long-term score, increasing exploration priority")
+        _print_status(f"[BANDIT] Drift detected for {strategy} - recent performance diverges "
+                      f"from long-term score, increasing exploration priority")
 
     save_scores(scores)
-    print(f"[BANDIT] Score updated — {strategy}: {old_score:.3f} → {new_score:.3f}"
-          + (" [DRIFT]" if drifted else ""))
     log_bandit_event("update", strategy, new_score, scores[strategy]["uses"],
                       drifted=drifted, recovery_time_seconds=recovery_time,
                       service_name=service_name)
+    _print_status(f"[BANDIT] Score updated - {strategy}: {old_score:.3f} -> {new_score:.3f}"
+                  + (" [DRIFT]" if drifted else ""))
     return new_score
 
 
 def get_all_scores():
-    return load_scores()
+    with _scores_lock:
+        return load_scores()
 
 
 def get_best_strategy():
-    scores = load_scores()
-    return max(scores, key=lambda s: scores[s]["score"])
+    with _scores_lock:
+        scores = load_scores()
+        return max(scores, key=lambda s: scores[s]["score"])

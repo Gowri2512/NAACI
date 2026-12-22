@@ -2,7 +2,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import httpx
 import uvicorn
 import os
@@ -10,12 +10,145 @@ from dotenv import load_dotenv
 from sqlalchemy import func, text
 from database import get_db, engine
 from models import Base, StockCache, Order, HealingEvent, BanditLog, HealthCheck
+from fastapi import Header
 
 load_dotenv()
 
-Base.metadata.create_all(bind=engine)
+
+import time
+
+for attempt in range(1, 11):
+    try:
+        Base.metadata.create_all(bind=engine)
+        print("Database initialized successfully.")
+        break
+    except Exception as exc:
+        if attempt == 10:
+            raise
+        print(f"Database connection attempt {attempt}/10 failed: {exc}")
+        time.sleep(5)
+
 
 app = FastAPI(title="NAACI Markets — Data Service")
+
+
+def _utc_datetime(value):
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _utc_isoformat(value):
+    return _utc_datetime(value).isoformat() if value is not None else None
+
+
+# ─── Safe Resilience Simulation ─────────────────────────
+
+SIMULATABLE_SERVICES = {
+    "api_gateway",
+    "auth_service",
+    "user_service",
+    "data_service",
+}
+
+SIMULATED_FAILURES = {}
+
+@app.post("/data/resilience/simulate-failure")
+def simulate_failure(
+    payload: dict,
+    x_internal_event_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    expected_token = os.getenv("INTERNAL_EVENT_TOKEN", "")
+
+    if not expected_token or x_internal_event_token != expected_token:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    service_name = payload.get("service_name")
+
+    if service_name not in SIMULATABLE_SERVICES:
+        raise HTTPException(status_code=400, detail="Invalid service_name")
+
+    if service_name in SIMULATED_FAILURES:
+        raise HTTPException(status_code=409, detail="Service already has a simulated failure")
+
+    SIMULATED_FAILURES[service_name] = {
+        "status": "unhealthy",
+        "started_at": _utc_isoformat(datetime.now(timezone.utc)),
+    }
+
+    event = HealingEvent(
+        service_name=service_name,
+        event_type="simulated_failure",
+        detail="Controlled simulated service failure triggered",
+    )
+    db.add(event)
+    db.commit()
+
+    return {
+        "status": "simulated_failure",
+        "service_name": service_name,
+        "detail": "A simulated failure was activated. No container was stopped.",
+    }
+
+@app.get("/data/resilience/simulated-failures")
+def get_simulated_failures(
+    x_internal_event_token: str = Header(default=""),
+):
+    expected_token = os.getenv("INTERNAL_EVENT_TOKEN", "")
+
+    if not expected_token or x_internal_event_token != expected_token:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    return {
+        "services": SIMULATED_FAILURES
+    }
+
+@app.post("/data/resilience/simulate-recovery")
+def simulate_recovery(
+    payload: dict,
+    x_internal_event_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    expected_token = os.getenv("INTERNAL_EVENT_TOKEN", "")
+
+    if not expected_token or x_internal_event_token != expected_token:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    service_name = payload.get("service_name")
+    strategy = payload.get("strategy", "RESTART")
+
+    if service_name not in SIMULATABLE_SERVICES:
+        raise HTTPException(status_code=400, detail="Invalid service_name")
+
+    failure = SIMULATED_FAILURES.get(service_name)
+
+    if not failure:
+        raise HTTPException(status_code=409, detail="No simulated failure is active")
+
+    started_at = _utc_datetime(datetime.fromisoformat(failure["started_at"]))
+    recovery_time = (
+        datetime.now(timezone.utc) - started_at
+    ).total_seconds()
+
+    del SIMULATED_FAILURES[service_name]
+
+    event = HealingEvent(
+        service_name=service_name,
+        event_type="heal_success",
+        strategy=strategy,
+        recovery_time_seconds=recovery_time,
+        detail=f"Simulated failure recovered using {strategy}",
+    )
+    db.add(event)
+    db.commit()
+
+    return {
+        "status": "recovered",
+        "service_name": service_name,
+        "strategy": strategy,
+        "recovery_time_seconds": round(recovery_time, 2),
+    }
 
 app.add_middleware(
     CORSMiddleware,
@@ -158,8 +291,8 @@ def get_stock_price(symbol: str, db: Session = Depends(get_db)):
         "cached": True,
         "stale": is_open and age > STALE_AFTER_SECONDS,
         "age_seconds": max(0, int(age)),
-        "last_updated": cached.last_updated,
-        "last_updated_utc": cached.last_updated.replace(tzinfo=None).isoformat() + "Z",
+        "last_updated": _utc_isoformat(cached.last_updated),
+        "last_updated_utc": _utc_isoformat(cached.last_updated),
     }
 
 
@@ -204,8 +337,8 @@ def get_stock_ticks(symbol: str, minutes: int = 400, db: Session = Depends(get_d
 
     return {
         **base,
-        "points": [{"t": r[0].isoformat() + "Z", "p": round(float(r[1]), 2)} for r in rows],
-        "last_tick": last.isoformat() + "Z",
+        "points": [{"t": _utc_isoformat(r[0]), "p": round(float(r[1]), 2)} for r in rows],
+        "last_tick": _utc_isoformat(last),
     }
 
 
@@ -301,7 +434,7 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
     return [
         {
             "id": e.id,
-            "timestamp": e.timestamp.isoformat() if e.timestamp else None,
+            "timestamp": _utc_isoformat(e.timestamp),
             "service_name": e.service_name,
             "event_type": e.event_type,
             "strategy": e.strategy,
@@ -312,11 +445,49 @@ def get_resilience_events(limit: int = 50, db: Session = Depends(get_db)):
     ]
 
 
+@app.post("/data/resilience/events")
+def create_resilience_event(
+    payload: dict,
+    x_internal_event_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    expected_token = os.getenv("INTERNAL_EVENT_TOKEN", "")
+
+    if not expected_token or x_internal_event_token != expected_token:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    service_name = payload.get("service_name")
+    event_type = payload.get("event_type")
+
+    if not service_name or not event_type:
+        raise HTTPException(
+            status_code=400,
+            detail="service_name and event_type are required",
+        )
+
+    event = HealingEvent(
+        service_name=service_name,
+        event_type=event_type,
+        strategy=payload.get("strategy"),
+        recovery_time_seconds=payload.get("recovery_time_seconds"),
+        detail=payload.get("detail"),
+    )
+
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+
+    return {
+        "id": event.id,
+        "service_name": event.service_name,
+        "event_type": event.event_type,
+        "detail": event.detail,
+    }
+
+
 @app.get("/data/resilience/summary")
 def get_resilience_summary(db: Session = Depends(get_db)):
-    """Headline metrics and event-type counts for the resilience dashboard."""
-
-    # Successful recoveries grouped by healing strategy.
+    """Headline numbers for the dashboard: total heals, failures, average recovery."""
     rows = (
         db.query(
             HealingEvent.strategy,
@@ -327,69 +498,37 @@ def get_resilience_summary(db: Session = Depends(get_db)):
         .group_by(HealingEvent.strategy)
         .all()
     )
-
     by_strategy = [
         {
             "strategy": strategy,
             "count": int(count),
-            "avg_recovery_seconds": (
-                round(float(avg), 1) if avg is not None else None
-            ),
+            "avg_recovery_seconds": round(float(avg), 1) if avg is not None else None,
         }
         for strategy, count, avg in rows
     ]
-
-    total_successes = sum(item["count"] for item in by_strategy)
-
-    # Count every event type, including attempts and missed crashes.
-    event_rows = (
-        db.query(
-            HealingEvent.event_type,
-            func.count(HealingEvent.id),
-        )
-        .group_by(HealingEvent.event_type)
-        .all()
-    )
-    event_counts = {
-        event_type: int(count)
-        for event_type, count in event_rows
-    }
-
-    failed = event_counts.get("heal_failed", 0)
-    attempts = event_counts.get("heal_attempt", 0)
-    missed_crashes = event_counts.get("crash_missed", 0)
-
-    overall_avg = (
+    total = sum(item["count"] for item in by_strategy)
+    failed = (
+        db.query(func.count(HealingEvent.id))
+        .filter(HealingEvent.event_type == "heal_failed")
+        .scalar()
+    ) or 0
+    overall = (
         db.query(func.avg(HealingEvent.recovery_time_seconds))
         .filter(HealingEvent.event_type == "heal_success")
         .scalar()
     )
-
     last = db.query(func.max(HealingEvent.timestamp)).scalar()
-
     return {
-        # Keep existing fields for compatibility.
-        "total_heals": total_successes,
-        "failed_heals": failed,
-        "avg_recovery_seconds": (
-            round(float(overall_avg), 1)
-            if overall_avg is not None
-            else None
-        ),
+        "total_heals": total,
+        "failed_heals": int(failed),
+        "avg_recovery_seconds": round(float(overall), 1) if overall is not None else None,
         "by_strategy": by_strategy,
-        "last_event": last.isoformat() if last else None,
-
-        # New fields for a more informative dashboard.
-        "successful_heals": total_successes,
-        "heal_attempts": attempts,
-        "missed_crashes": missed_crashes,
-        "event_counts": event_counts,
+        "last_event": _utc_isoformat(last),
     }
-
 
 @app.get("/data/resilience/bandit")
 def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
-    """Bandit reasoning for the dashboard: current confidence per strategy,
+    """Bandit reasoning for the dashboard: latest score and confidence per strategy,
     confidence history for charts, and any drift events."""
     history_limit = min(history_limit, 600)
 
@@ -397,8 +536,17 @@ def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
     for name in ["RESTART", "STOP_START", "RECREATE"]:
         latest = (
             db.query(BanditLog)
+            .filter(
+                BanditLog.action.in_(("ucb", "update")),
+                BanditLog.strategy == name,
+            )
+            .order_by(BanditLog.timestamp.desc(), BanditLog.id.desc())
+            .first()
+        )
+        latest_ucb = (
+            db.query(BanditLog)
             .filter(BanditLog.action == "ucb", BanditLog.strategy == name)
-            .order_by(BanditLog.timestamp.desc())
+            .order_by(BanditLog.timestamp.desc(), BanditLog.id.desc())
             .first()
         )
         decisions = (
@@ -414,8 +562,12 @@ def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
             .scalar()
         )
         bonus = None
-        if latest and latest.confidence_bonus is not None and latest.confidence_bonus < 999:
-            bonus = float(latest.confidence_bonus)
+        if (
+            latest_ucb
+            and latest_ucb.confidence_bonus is not None
+            and latest_ucb.confidence_bonus < 999
+        ):
+            bonus = float(latest_ucb.confidence_bonus)
         summary.append({
             "strategy": name,
             "score": float(latest.score) if latest else None,
@@ -428,13 +580,13 @@ def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
     rows = (
         db.query(BanditLog)
         .filter(BanditLog.action == "ucb", BanditLog.confidence_bonus < 999)
-        .order_by(BanditLog.timestamp.desc())
+        .order_by(BanditLog.timestamp.desc(), BanditLog.id.desc())
         .limit(history_limit)
         .all()
     )
     history = [
         {
-            "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+            "timestamp": _utc_isoformat(r.timestamp),
             "strategy": r.strategy,
             "confidence_bonus": float(r.confidence_bonus),
         }
@@ -450,7 +602,7 @@ def get_bandit_status(history_limit: int = 300, db: Session = Depends(get_db)):
     )
     drift_events = [
         {
-            "timestamp": d.timestamp.isoformat() if d.timestamp else None,
+            "timestamp": _utc_isoformat(d.timestamp),
             "strategy": d.strategy,
             "service_name": d.service_name,
         }
@@ -476,7 +628,7 @@ def get_health_status(points: int = 60, db: Session = Depends(get_db)):
         rows.reverse()  # oldest first, ready for charting
         history[name] = [
             {
-                "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+                "timestamp": _utc_isoformat(r.timestamp),
                 "status": r.status,
                 "latency_ms": float(r.latency_ms) if r.latency_ms is not None else None,
             }
@@ -488,22 +640,15 @@ def get_health_status(points: int = 60, db: Session = Depends(get_db)):
                 "service_name": name,
                 "status": last.status,
                 "latency_ms": float(last.latency_ms) if last.latency_ms is not None else None,
-                "timestamp": last.timestamp.isoformat() if last.timestamp else None,
+                "timestamp": _utc_isoformat(last.timestamp),
             })
         else:
             services.append({"service_name": name, "status": "unknown", "latency_ms": None, "timestamp": None})
     return {"services": services, "history": history}
 
 # ─── Chaos / Recovery ───────────────────────────────────────────────────────────
-
-@app.api_route("/crash", methods=["GET", "POST"])
-def crash_service():
-    print("CHAOS: terminating data_service process", flush=True)
-    os._exit(1)
-
-@app.api_route("/recover", methods=["GET", "POST"])
-def recover_service():
-    return {"status": "service recovered"}
+# Real crash and recovery endpoints intentionally disabled.
+# The dashboard uses controlled simulation endpoints instead.
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8003)

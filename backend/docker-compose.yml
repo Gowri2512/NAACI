@@ -1,3 +1,5 @@
+name: backend
+
 services:
 
   auth_service:
@@ -10,7 +12,7 @@ services:
       - ./auth_service/.env
     networks:
       - naaci-network
-    restart: unless-stopped
+    restart: "no"
 
   user_service:
     build:
@@ -24,7 +26,7 @@ services:
       - auth_service
     networks:
       - naaci-network
-    restart: unless-stopped
+    restart: "no"
 
   data_service:
     build:
@@ -36,7 +38,7 @@ services:
       - ./data_service/.env
     networks:
       - naaci-network
-    restart: unless-stopped
+    restart: "no"
 
   api_gateway:
     build:
@@ -45,18 +47,28 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - AUTH_SERVICE_URL=http://auth_service:8001
-      - USER_SERVICE_URL=http://user_service:8002
-      - DATA_SERVICE_URL=http://data_service:8003
-      - SECRET_KEY=naaci-super-secret-key-2026-change-in-production
-      - ALGORITHM=HS256
+      AUTH_SERVICE_URL: http://auth_service:8001
+      USER_SERVICE_URL: http://user_service:8002
+      DATA_SERVICE_URL: http://data_service:8003
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      ALGORITHM: HS256
+      BREAK_ENABLED: "0"
+      SIMULATION_ENABLED: "1"
+      REAL_CHAOS_ENABLED: ${REAL_CHAOS_ENABLED:-0}
+      AUTO_CHAOS_ENABLED: ${AUTO_CHAOS_ENABLED:-0}
+      CHAOS_CONTROLLER_PORT: ${CHAOS_CONTROLLER_PORT:-8765}
+      CHAOS_CONTROLLER_URL: http://192.168.29.125:${CHAOS_CONTROLLER_PORT:-8765}
+      CHAOS_OPERATOR_EMAILS: ${CHAOS_OPERATOR_EMAILS:-}
+      INTERNAL_EVENT_TOKEN: ${INTERNAL_EVENT_TOKEN:?INTERNAL_EVENT_TOKEN is required}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - auth_service
       - user_service
       - data_service
     networks:
       - naaci-network
-    restart: unless-stopped
+    restart: "no"
 
 networks:
   naaci-network:
